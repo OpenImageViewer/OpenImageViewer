@@ -1,4 +1,5 @@
 #include "ImageControl.h"
+#include <LWSUI/UIHost.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -17,13 +18,26 @@ namespace OIV
                                  const auto count   = fImageList.GetNumberOfElements();
                                  const auto visible = std::max<size_t>(1, fImageList.GetNumberOfDisplayedElements());
                                  const auto maximum = count > visible ? count - visible : 0;
-                                 fImageList.SetPos(static_cast<int>(std::lround(value * maximum)));
+                                 if (fSmoothScroll)
+                                     fImageList.SetScrollOffset(value * maximum);
+                                 else
+                                     fImageList.SetPos(static_cast<int>(std::lround(value * maximum)));
                              });
         fImageListSubscription = fImageList.Changed.Subscribe([this](ImageList::ChangeType) { RefreshScrollInfo(); });
     }
     ImageList& ImageControl::GetImageList()
     {
         return fImageList;
+    }
+    void ImageControl::SetSmoothScroll(bool enabled)
+    {
+        if (fSmoothScroll != enabled)
+        {
+            fSmoothScroll = enabled;
+            if (!enabled)
+                fImageList.SetPos(static_cast<int>(std::lround(fImageList.GetScrollOffset())));
+            RefreshScrollInfo();
+        }
     }
     void ImageControl::RefreshScrollInfo()
     {
@@ -34,7 +48,8 @@ namespace OIV
         fScrollBar->SetVisible(maximum != 0);
         fScrollBar->SetPage(count ? std::min(1.0, double(visible) / count) : 1.0);
         fScrollBar->keyboardStep = maximum ? 1.0 / maximum : 1.0;
-        fScrollBar->SetValue(maximum ? double(fImageList.GetScrollPosition()) / maximum : 0);
+        fScrollBar->SetValue(
+            maximum ? (fSmoothScroll ? fImageList.GetScrollOffset() : fImageList.GetScrollPosition()) / maximum : 0);
         Invalidate();
     }
     void ImageControl::OnArrange()
@@ -57,8 +72,9 @@ namespace OIV
             const auto visible = fImageList.GetVisibleRange();
             for (size_t index = visible.first; index < visible.last; ++index)
             {
-                const auto& image     = fImageList.GetImage(index);
-                const float y         = b.y + (index - visible.first) * fImageList.GetRowHeight();
+                const auto& image = fImageList.GetImage(index);
+                const float y = b.y +
+                                static_cast<float>((index - fImageList.GetScrollOffset()) * fImageList.GetRowHeight());
                 const bool selected   = fImageList.IsSelected(index);
                 const float cardWidth = std::max(0.f, width - 12);
                 const float rowHeight = float(fImageList.GetRowHeight());
@@ -88,7 +104,7 @@ namespace OIV
                                         std::min(checker, imageWidth - column * checker),
                                         std::min(checker, imageHeight - row * checker),
                                         (row + column) % 2 ? Style().line : Style().surface);
-                    canvas.Image(bitmap, left, top, imageWidth, imageHeight);
+                    canvas.Image(image.bitmap, left, top, imageWidth, imageHeight);
                 }
                 auto font   = Font();
                 font.size   = 11;
@@ -99,9 +115,37 @@ namespace OIV
         }
         fScrollBar->Render(canvas);
     }
-    bool ImageControl::OnInput(const LWSUI::Input& input)
+    bool ImageControl::OnPreviewInput(const LWSUI::Input& input)
+    {
+        if (Host() && Host()->HasFocusWithin(*this) && HandleSelectionKey(input))
+            return true;
+        return LWSUI::Panel::OnPreviewInput(input);
+    }
+
+    bool ImageControl::HandleSelectionKey(const LWSUI::Input& input)
     {
         bool handled = false;
+        if (input.kind == LWSUI::InputKind::KeyDown &&
+            (input.key == LWS::KeyCode::Up || input.key == LWS::KeyCode::Down))
+        {
+            const auto count = fImageList.GetNumberOfElements();
+            if (count > 0)
+            {
+                const int selected = fImageList.GetSelected();
+                const int current  = selected >= 0 ? selected : static_cast<int>(fImageList.GetScrollPosition());
+                const int next = selected < 0                    ? current
+                                 : input.key == LWS::KeyCode::Up ? std::max(0, current - 1)
+                                                                 : std::min(static_cast<int>(count) - 1, current + 1);
+                fImageList.SetSelected(next);
+            }
+            handled = true;
+        }
+        return handled;
+    }
+
+    bool ImageControl::OnInput(const LWSUI::Input& input)
+    {
+        bool handled = HandleSelectionKey(input);
         if (input.kind == LWSUI::InputKind::Down && input.button == LWS::MouseButton::Left)
         {
             if (const auto index = fImageList.GetImageIndexAt(static_cast<int>(input.y - Bounds().y)))
@@ -110,7 +154,15 @@ namespace OIV
         }
         else if (input.kind == LWSUI::InputKind::Wheel && input.wheel != 0)
         {
-            fImageList.Scroll(input.wheel < 0 ? 1 : -1);
+            if (input.alt)
+            {
+                AltWheel.Raise(input.wheel, handled);
+                handled = true;
+            }
+            if (!handled && fSmoothScroll)
+                fImageList.SetScrollOffset(fImageList.GetScrollOffset() - input.wheel);
+            else if (!handled)
+                fImageList.Scroll(input.wheel < 0 ? 1 : -1);
             handled = true;
         }
         return handled;

@@ -7,6 +7,9 @@
 #include <fstream>
 #include <limits>
 #include <span>
+#ifdef LWS_HAS_WIN32_BACKEND
+    #include <LWS/Win32/WindowExtensions.hpp>
+#endif
 
 namespace OIV
 {
@@ -131,9 +134,12 @@ namespace OIV
 
     SettingsController::SettingsController(LWS::PlatformContext& platform, std::filesystem::path resources,
                                            std::filesystem::path settings, Apply apply,
-                                           std::set<std::string> extensions, std::filesystem::path associationDirectory)
+                                           std::set<std::string> extensions, std::filesystem::path associationDirectory,
+                                           LWS::WindowPlacement windowPlacement, double positionScale,
+                                           std::function<void(const LWS::WindowPlacement&, double)> placementChanged)
         : fTemplate(std::move(resources) / "Configuration" / "SettingsTemplate.json"), fSettings(std::move(settings)),
-          fApply(std::move(apply))
+          fWindowPlacement(windowPlacement), fWindowPositionScale(positionScale),
+          fPlacementChanged(std::move(placementChanged)), fApply(std::move(apply))
     {
         LWSSettings::EditorConfig config;
         config.customFactory = [this, &platform, extensions = std::move(extensions),
@@ -146,7 +152,7 @@ namespace OIV
                        : LWSSettings::CustomContent{};
         };
         config.title                = "OIViewer settings";
-        config.size                 = {640, 520};
+        config.size                 = fWindowPlacement.clientSize;
         config.revertOnClose        = true;
         config.document.valuesFile  = fSettings;
         config.document.writeValues = [this](const auto& path, const auto& values)
@@ -206,7 +212,8 @@ namespace OIV
 
     LWSSettings::Status SettingsController::Show(LWS::Window* owner, std::string_view target)
     {
-        if (!fEditor->IsVisible())
+        const bool wasVisible = fEditor->IsVisible();
+        if (!wasVisible)
         {
             fLoaded        = false;
             auto& document = fEditor->Document();
@@ -217,13 +224,49 @@ namespace OIV
         }
         if (auto result = fEditor->Show(); !result)
             return result;
+        if (auto* host = fEditor->View() ? fEditor->View()->Host() : nullptr)
+        {
+            auto& window = host->Window();
+            if (fObservedWindow != &window)
+            {
+                fWindowEvents = {};
+                auto events = window.Listen(
+                    [this, target = &window](const LWS::AnyEvent& event)
+                    {
+                        if (!std::holds_alternative<LWS::EventClientAreaSizeChanged>(event) &&
+                            !std::holds_alternative<LWS::EventMove>(event))
+                            return LWS::EventResponse::Unhandled;
+                        if (target->GetShowState() != LWS::WindowShowState::Restored)
+                            return LWS::EventResponse::Unhandled;
+                        UpdateWindowPlacement(*target);
+                        return LWS::EventResponse::Unhandled;
+                    });
+                if (events)
+                {
+                    fWindowEvents = std::move(*events);
+                    fObservedWindow = &window;
+                }
+            }
+        }
         if (!target.empty() && !fEditor->View()->RevealSetting(target))
             return std::unexpected(LWSSettings::Error{std::string(target), "Cannot reveal setting"});
         const auto activated = fEditor->RequestActivation();
         if (activated != LWS::Result::Success && activated != LWS::Result::NotSupported)
             return std::unexpected(LWSSettings::Error{"window", "Cannot activate settings window"});
-        if (owner && fEditor->View() && fEditor->View()->Host())
-            std::ignore = PlaceWindowNear(fEditor->View()->Host()->Window(), *owner);
+        if (fEditor->View() && fEditor->View()->Host())
+        {
+            auto& window = fEditor->View()->Host()->Window();
+            if (!wasVisible && fWindowPlacement.position)
+            {
+                std::ignore = RestoreWindowPlacement(
+                    window, {.position = fWindowPlacement.position, .clientSize = fWindowPlacement.clientSize},
+                    fWindowPositionScale);
+                if (owner && !IsWindowAtLeastHalfVisibleOnWorkArea(window))
+                    std::ignore = PlaceWindowNear(window, *owner);
+            }
+            else if (owner)
+                std::ignore = PlaceWindowNear(window, *owner);
+        }
         return {};
     }
 
@@ -234,5 +277,54 @@ namespace OIV
         for (const auto& [id, value] : fConfirmed)
             if (const auto saved = fSaved.find(id); saved != fSaved.end() && saved->second != value)
                 apply(id, value);
+    }
+
+    void SettingsController::SetMainWindowMinimized(bool minimized)
+    {
+        auto* window = fEditor && fEditor->View() && fEditor->View()->Host()
+                          ? &fEditor->View()->Host()->Window()
+                          : nullptr;
+        if (!window || !window->IsCreated())
+            return;
+        if (minimized && fEditor->IsVisible() && window->GetShowState() != LWS::WindowShowState::Minimized)
+        {
+            UpdateWindowPlacement(*window);
+            fStateBeforeMainMinimize = window->GetShowState();
+            std::ignore = window->RequestShowState(LWS::WindowShowState::Minimized);
+        }
+        else if (!minimized && fStateBeforeMainMinimize)
+        {
+            const auto restoreState = *fStateBeforeMainMinimize;
+            fStateBeforeMainMinimize.reset();
+            std::ignore = RestoreWindowPlacement(
+                *window, {.position = fWindowPlacement.position, .clientSize = fWindowPlacement.clientSize},
+                fWindowPositionScale);
+            std::ignore = window->RequestShowState(restoreState);
+        }
+    }
+
+    void SettingsController::UpdateWindowPlacement(LWS::Window& window)
+    {
+        auto placement = window.GetPlacement();
+        if (placement.clientSize.x <= 0 || placement.clientSize.y <= 0)
+            return;
+        double positionScale = 1.0;
+#ifdef LWS_HAS_WIN32_BACKEND
+        if (const auto dpi = LWS::Win32::GetDpi(window); dpi && *dpi != 0)
+            positionScale = *dpi / 96.0;
+#endif
+        const bool positionChanged = placement.position.has_value() != fWindowPlacement.position.has_value() ||
+                                     (placement.position && fWindowPlacement.position &&
+                                      (placement.position->x != fWindowPlacement.position->x ||
+                                       placement.position->y != fWindowPlacement.position->y));
+        if (positionChanged ||
+            placement.clientSize.x != fWindowPlacement.clientSize.x ||
+            placement.clientSize.y != fWindowPlacement.clientSize.y || positionScale != fWindowPositionScale)
+        {
+            fWindowPlacement = placement;
+            fWindowPositionScale = positionScale;
+            if (fPlacementChanged)
+                fPlacementChanged(fWindowPlacement, fWindowPositionScale);
+        }
     }
 }  // namespace OIV

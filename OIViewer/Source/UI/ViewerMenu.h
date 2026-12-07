@@ -11,7 +11,7 @@ namespace OIV
     {
         InterfacePreferences interfacePreferences;
         bool image = false, selection = false, file = false, navigation = false;
-        bool subImages = false, showSubImages = true;
+        bool subImages = false, showSubImages = true, showThumbnailPanel = false;
         bool fullscreen = false, multiFullscreen = false, grid = false, slideshow = false;
         bool canMultiFullscreen = false, canTray = false, canResize = false, canSettings = false, canAbout = false;
         FileSorter::SortType sort = FileSorter::SortType::Name;

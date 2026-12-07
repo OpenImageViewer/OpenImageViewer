@@ -79,7 +79,7 @@ TEST_CASE("Sidebar thumbnails composite original alpha over a checkerboard", "[s
     CHECK(green[2] == 0);
 }
     #ifdef LWS_HAS_WIN32_BACKEND
-TEST_CASE("Sidebar shares the main UI surface without another child window", "[sidebar][win32]")
+TEST_CASE("Sidebar shares the main UI surface and thumbnails use their render child", "[sidebar][win32]")
 {
     REQUIRE(LWS::Win32::BootstrapProcess() == LWS::Result::Success);
     LWS::PlatformContext platform;
@@ -95,6 +95,11 @@ TEST_CASE("Sidebar shares the main UI surface without another child window", "[s
         window.ShowStatusBar(false);
         const auto original = window.GetCanvasWindow().GetClientAreaMetrics().logical;
         window.GetImageControl().GetImageList().SetImage({.index = 0, .title = "Image"});
+        window.SetShowThumbnailControl(true);
+        CHECK(window.GetThumbnailControl().Visible());
+        CHECK(window.GetCanvasWindow().GetClientAreaMetrics().logical.y < original.y);
+        window.SetShowThumbnailControl(false);
+        CHECK(window.GetCanvasWindow().GetClientAreaMetrics().logical == original);
         window.SetShowImageControl(true);
         CHECK(window.GetImageControl().Visible());
         CHECK(window.GetCanvasWindow().GetClientAreaMetrics().logical.x == original.x - 165);
@@ -102,7 +107,7 @@ TEST_CASE("Sidebar shares the main UI surface without another child window", "[s
         unsigned children = 0;
         for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
             ++children;
-        CHECK(children == 1);
+        CHECK(children == 2);  // Canvas child plus the dedicated thumbnail render child.
         auto& split              = static_cast<LWSUI::SplitPanel&>(*window.GetImageControl().Parent());
         const auto initialBounds = split.Bounds();
         const auto divider       = split.Divider().Bounds();
@@ -129,6 +134,10 @@ TEST_CASE("Sidebar shares the main UI surface without another child window", "[s
                   window.GetImageControl().Style().scrollbarWidth <=
               260);
         window.SetShowImageControl(false);
+        window.SetShowThumbnailControl(true);
+        CHECK(window.GetCanvasWindow().GetClientAreaMetrics().logical.x == original.x);
+        CHECK(window.GetCanvasWindow().GetClientAreaMetrics().logical.y < original.y);
+        window.SetShowThumbnailControl(false);
         CHECK_FALSE(window.GetImageControl().Visible());
         CHECK(window.GetCanvasWindow().GetClientAreaMetrics().logical == original);
         window.SetShowImageControl(true);

@@ -25,6 +25,8 @@
     { "Shift+F10": "ToggleMenuBar" },
     { "Shift+F11": "ToggleCaption" },
     { "Shift+Tab": "ToggleSubImagePanel" },
+    { "Control+T": "ToggleThumbnailPanel" },
+    { "Control+Shift+I": "RestoreDefaultInterface" },
     { "Shift+Escape": "CloseApplication" },
     { "Escape": "CloseToTray" },
     { "G": "ToggleGrid" },

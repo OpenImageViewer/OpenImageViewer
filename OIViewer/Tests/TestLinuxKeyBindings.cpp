@@ -24,6 +24,7 @@ TEST_CASE("Linux resolves configured key names from LWS events", "[oiviewer][pla
         {"Grave", LWS::KeyCode::Tilde},
         {"Shift+Grave", LWS::KeyCode::Tilde, {.shift = true}},
         {"Control+Shift+O", LWS::KeyCode::O, {.control = true, .shift = true}},
+        {"Control+T", LWS::KeyCode::T, {.control = true}},
         {"Alt+Enter", LWS::KeyCode::Enter, {.alt = true}},
         {"Shift+Escape", LWS::KeyCode::Escape, {.shift = true}},
         {"RBracket", LWS::KeyCode::RightBracket},

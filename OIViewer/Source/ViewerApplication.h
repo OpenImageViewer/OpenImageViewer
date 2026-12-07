@@ -17,7 +17,9 @@ namespace OIV
 
         ViewerApplication(LWS::PlatformContext& platform, const UserDirectories& directories);
         ~ViewerApplication();
-        void Init(LLUtils::native_string_type path, const RendererOptions& options = {});
+        void Init(LLUtils::native_string_type path, const RendererOptions& options = {},
+                  bool profileThumbnailScroll = false, std::filesystem::path profileMarkerPath = {},
+                  bool profileThumbnailScrollBarDrag = false);
         LWS::LoopResult Run();
         static LWS::Handle FindTrayBarWindow();
 
@@ -62,5 +64,6 @@ namespace OIV
         std::thread fResizeWorker;
         uint64_t fResizeRequestId{};
         bool fResizeBusy{};
+        LWS::EventConnection fMainShowStateConnection;
     };
 }  // namespace OIV

@@ -53,6 +53,9 @@ endif()
 add_test(NAME oiviewer.unit COMMAND tests_oiviewer --reporter compact)
 
 if(WIN32)
+    add_executable(lws_first_show_probe Win32/FirstShowProbe.cpp)
+    target_link_libraries(lws_first_show_probe PRIVATE LWSLib comctl32)
+
     add_executable(tests_file_associations
         Win32/FileAssociationTests.cpp
         ../SrcPlatform/Win32/FileAssociations.cpp

@@ -43,7 +43,7 @@ namespace OIV
     };
 
     MainWindow::MainWindow(LWS::PlatformContext& platform, const std::filesystem::path& resources)
-        : fResources(resources), fWindow(platform), fCanvasWindow(platform),
+        : fResources(resources), fWindow(platform), fCanvasWindow(platform), fThumbnailWindow(platform),
           fNativeState(std::make_unique<NativeState>())
     {
         auto connection = fWindow.Listen(
@@ -125,8 +125,9 @@ namespace OIV
     void MainWindow::UpdateNativeWindowBorders(bool visible)
     {
         // Keep native sizing behavior even when the client paints over every resize border.
-        if (fWindow.GetWindowStyles() != LWS::WindowStyle::ResizableBorder)
-            std::ignore = fWindow.SetWindowStyles(LWS::WindowStyle::ResizableBorder);
+        auto styles = fWindow.GetWindowStyles();
+        if (!styles.test(LWS::WindowStyle::ResizableBorder))
+            std::ignore = fWindow.SetWindowStyles(styles | LWS::WindowStyle::ResizableBorder);
         std::ignore = LWS::Win32::SetResizeBorderVisible(fWindow, visible);
     }
 
@@ -156,6 +157,11 @@ namespace OIV
 
     bool MainWindow::HandleWindowEvent(const LWS::AnyEvent& eventData)
     {
+        // Restore native focus to the main UI host when returning from the thumbnail child window.
+        if (const auto* button = std::get_if<LWS::EventMouseButton>(&eventData);
+            button && button->pressed && button->button == LWS::MouseButton::Left)
+            if (const auto hwnd = LWS::Win32::GetHwnd(fWindow); hwnd)
+                ::SetFocus(*hwnd);
         PrepareMenu(eventData);
         if (std::holds_alternative<LWS::EventClientAreaSizeChanged>(eventData))
             UpdateLayout();

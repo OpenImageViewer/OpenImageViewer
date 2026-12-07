@@ -126,8 +126,103 @@
               "id": "viewsettings/interface/showwelcomemessage",
               "label": "Show welcome message",
               "default": true
+            },
+            {
+              "type": "checkbox",
+              "id": "viewsettings/interface/showthumbnailpanel",
+              "label": "Thumbnail panel",
+              "default": false
             }
           ]
+        },
+        {
+          "type": "integer",
+          "id": "viewsettings/thumbnailpadding",
+          "label": "Thumbnail prefetch padding",
+          "description": "Number of thumbnails to request beyond each edge of the visible strip.",
+          "default": 3,
+          "step": 1,
+          "min": 0,
+          "max": 32
+        },
+        {
+          "type": "integer",
+          "id": "viewsettings/thumbnailmaxwidth",
+          "label": "Thumbnail size (maximum width)",
+          "description": "Maximum pixel width stored in thumbnail residency and the disk cache. Height follows the existing 4:3 thumbnail bound.",
+          "default": 128,
+          "step": 16,
+          "min": 32,
+          "max": 512
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/thumbnailalphablending",
+          "label": "Thumbnail alpha blending",
+          "description": "Composite transparent thumbnails over a checkerboard. When disabled, flatten them against the thumbnail background.",
+          "default": true
+        },
+        {
+          "type": "integer",
+          "id": "viewsettings/thumbnailminzoom",
+          "label": "Minimum thumbnail zoom (%)",
+          "description": "Lowest display size allowed with Ctrl+mouse wheel.",
+          "default": 50,
+          "step": 5,
+          "min": 25,
+          "max": 400
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/thumbnailsmoothscroll",
+          "label": "Smooth thumbnail scrolling",
+          "description": "Apply wheel input immediately with fractional movement instead of one item or row per step.",
+          "default": true
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/sidebarsmoothscroll",
+          "label": "Smooth sidebar scrolling",
+          "description": "Move the image sidebar by fractional rows immediately when scrolling the wheel.",
+          "default": true
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/thumbnailshowwhenempty",
+          "label": "Show thumbnail panel when folder is empty",
+          "description": "Keep the thumbnail panel visible when the current folder has no image files.",
+          "default": false
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/thumbnailsnaptomain",
+          "label": "Snap thumbnail window to main window",
+          "description": "Drag the thumbnail window against the main window to attach it; it then follows the main window when moved.",
+          "default": false
+        },
+        {
+          "type": "integer",
+          "id": "viewsettings/thumbnailmaxzoom",
+          "label": "Maximum thumbnail zoom (%)",
+          "description": "Largest display size allowed with Ctrl+mouse wheel.",
+          "default": 200,
+          "step": 5,
+          "min": 25,
+          "max": 400
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/cachethumbnails",
+          "label": "Cache thumbnails on disk",
+          "description": "Keep generated thumbnails in the user cache and reuse them when the image contents match.",
+          "default": true
+        },
+        {
+          "type": "checkbox",
+          "id": "viewsettings/generateoffscreen",
+          "label": "Generate thumbnails outside the view",
+          "description": "Generate folder thumbnails in nearby-first order.",
+          "default": false
         },
         {
           "type": "number",

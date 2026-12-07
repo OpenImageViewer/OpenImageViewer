@@ -84,6 +84,7 @@ namespace OIV
                                      item("&Caption", "ToggleCaption", true, s.interfacePreferences.caption),
                                      item("&Status Bar", "ToggleStatusBar", true, s.interfacePreferences.statusBar),
                                      item("Sub-image &Panel", "ToggleSubImagePanel", s.subImages, s.showSubImages),
+                                     item("&Thumbnail Panel", "ToggleThumbnailPanel", true, s.showThumbnailPanel),
                                      separator, item("Restore Default Interface", "RestoreDefaultInterface")}),
               separator, item("&Grid", "ToggleGrid", s.image, s.grid),
               item("&Slideshow", "ToggleSlideShow", s.navigation, s.slideshow), separator,

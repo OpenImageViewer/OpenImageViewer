@@ -16,7 +16,7 @@ namespace OIV
     };
 
     MainWindow::MainWindow(LWS::PlatformContext& platform, const std::filesystem::path& resources)
-        : fResources(resources), fWindow(platform), fCanvasWindow(platform),
+        : fResources(resources), fWindow(platform), fCanvasWindow(platform), fThumbnailWindow(platform),
           fNativeState(std::make_unique<NativeState>())
     {
         auto connection = fWindow.Listen(

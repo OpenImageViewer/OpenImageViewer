@@ -66,6 +66,28 @@ namespace OIV
         if (!connection.has_value())
             LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Unable to register required window listener");
         fPlatformConnection = std::move(*connection);
+        if (fWindow.GetThumbnailWindow().IsCreated())
+        {
+            auto thumbnailConnection = LWS::Win32::Listen(
+                fWindow.GetThumbnailWindow(),
+                [this](const LWS::Win32::PlatformEvent& event)
+                {
+                    if (!std::holds_alternative<LWS::Win32::KeyEvent>(event))
+                        return std::optional<LRESULT>{};
+                    std::optional<LRESULT> result;
+                    HandleEventCallback(
+                        [&]()
+                        {
+                            result = fRawInputState->HandlePlatformEvent(event);
+                            return false;
+                        });
+                    return result;
+                });
+            if (!thumbnailConnection)
+                LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState,
+                             "Unable to register thumbnail window keyboard listener");
+            fThumbnailPlatformConnection = std::move(*thumbnailConnection);
+        }
     }
 
     void Viewer::EnableRawMouse()

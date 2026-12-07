@@ -56,8 +56,10 @@ class ImageList
     void SetSelected(int selected);
     [[nodiscard]] std::optional<size_t> GetImageIndexAt(int yPos) const;
     void SetPos(int pos);
+    void SetScrollOffset(double offset);
     void Scroll(int steps);
     [[nodiscard]] int GetScrollPosition() const;
+    [[nodiscard]] double GetScrollOffset() const;
     void SetViewportHeight(int32_t height);
     [[nodiscard]] size_t GetNumberOfDisplayedElements() const;
     [[nodiscard]] size_t GetNumberOfElements() const;
@@ -72,6 +74,6 @@ class ImageList
     static constexpr int32_t RowHeight = 80;
     int32_t fViewportHeight            = 0;
     int fSelected                      = -1;
-    int fPos                           = 0;
+    double fPos                        = 0;
     std::vector<ImageDesc> fImages;
 };

@@ -96,7 +96,9 @@ OIV::CommandLineExit RunViewer(const OIV::CommandLineParameters& parameters, For
     LWS::LoopResult loopResult;
     {
         OIV::ViewerApplication viewerApplication(platform, storage.Directories());
-        viewerApplication.Init(parameters.inputPath.value_or(LLUtils::native_string_type{}), parameters.rendering);
+        viewerApplication.Init(parameters.inputPath.value_or(LLUtils::native_string_type{}), parameters.rendering,
+                               parameters.profileThumbnailScroll, parameters.profileThumbnailScrollMarker,
+                               parameters.profileThumbnailScrollBarDrag);
         loopResult = viewerApplication.Run();
     }
     if (platform.Shutdown() != LWS::Result::Success)

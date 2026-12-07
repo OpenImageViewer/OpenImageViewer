@@ -11,8 +11,10 @@
 #include <LWS/FileDialog.hpp>
 #include <LWS/Platform.hpp>
 #include <LWS/Timer.hpp>
+#include <LWSUI/UIHost.hpp>
 
 #include "MainWindow.h"
+#include "UI/ViewerLayout.h"
 #include "AutoScroll.h"
 #include "ImageDescriptor.h"
 #include <OIVAppCore/CommandController.h>
@@ -52,6 +54,7 @@
 #include <OIVAppCore/ImageResidencyCache.h>
 
 #include <atomic>
+#include <map>
 #include <variant>
 #include <chrono>
 #include <cstddef>
@@ -59,7 +62,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -166,7 +168,12 @@ namespace OIV
         friend class Win32::HostedInputAdapter;
         friend class ViewerApplication;
 
+#ifdef LWS_HAS_WIN32_BACKEND
+        static constexpr LWS::WindowStyle WindowChromeStyles = LWS::WindowStyle::ResizableBorder |
+                                                               LWS::WindowStyle::CaptionlessMaximizeButton;
+#else
         static constexpr LWS::WindowStyle WindowChromeStyles = LWS::WindowStyle::ResizableBorder;
+#endif
 
         struct CommandRequestIntenal
         {
@@ -237,6 +244,23 @@ namespace OIV
         void OnSelectionRectChanged(const LLUtils::RectI32&, bool);
         void OnRefresh();
         void OnRefreshTimer();
+        void RefreshThumbnailFiles();
+        void UpdateThumbnailPanelVisibility();
+        void UpdateThumbnailRequests(const ThumbnailControl::Viewport& viewport);
+        void QueueBackgroundThumbnailBatch();
+        void UpdateThumbnailZoomRange();
+        void UpdateThumbnailResidencyIndicators();
+        void OnThumbnailResidencyChanged(const ImageResidencyChanged& change);
+        LWS::BitmapSharedPtr GetThumbnailBitmap(const ImageResidencyCacheValue& image);
+        void StartThumbnailScrollProfile(std::filesystem::path markerPath, bool scrollbarDrag);
+        void OnThumbnailScrollProfileTimer();
+        void OpenThumbnailPopout();
+        void UpdateThumbnailPopoutSnapping();
+        void QueueWindowLayoutSave();
+        void SaveWindowLayout();
+        void ResetWindowLayout();
+        void RestoreThumbnailPopoutIfReady();
+        void RestoreThumbnailPopoutAttachment();
         void UpdateSequencerInterval();
         void OnPreserveSelectionRect();
         LWS::Handle GetWindowHandle() const;
@@ -354,6 +378,7 @@ namespace OIV
 
         const std::filesystem::path fResources;
         const std::filesystem::path fSettingsFile;
+        const std::filesystem::path fLayoutFile;
         const std::filesystem::path fModulePath;
         const UserDirectories& fUserDirectories;
 
@@ -405,7 +430,44 @@ namespace OIV
         LWS::Timer fKeyBindingsReloadTimer;
         std::optional<std::filesystem::file_time_type> fKeyBindingsModified;
         InterfacePreferences fInterface;
+        ViewerLayout fLayout;
+        LWS::LogicalSize fDefaultMainClientSize{946, 602};
+        bool fHasRestoredMainPosition{};
+        bool fRestoreThumbnailPopoutPending{};
+        bool fThumbnailAttachmentRestorePending{};
+        std::optional<LWS::WindowShowState> fThumbnailPopoutStateBeforeMainMinimize;
+        LWS::WindowShowState fThumbnailPopoutLastShowState = LWS::WindowShowState::Restored;
+        bool fThumbnailPopoutRequestedVisible{};
         bool fShowSubImagePanel = true;
+        bool fShowThumbnailPanel{};
+        bool fShowThumbnailPanelWhenEmpty{};
+        bool fThumbnailPanelVisibilityOverridden{};
+        bool fThumbnailPanelHiddenForEmptyFolder{};
+        size_t fThumbnailPadding    = 3;
+        uint32_t fThumbnailMaxWidth = 128;
+        float fThumbnailMinimumZoom = 50.f, fThumbnailMaximumZoom = 200.f;
+        bool fThumbnailSmoothScroll{};
+        bool fThumbnailSnapToMain{};
+        bool fThumbnailAlphaBlending = true;
+        // RefreshThumbnailFiles clears this before replacing ThumbnailControl::Files.
+        // Residency completions identify the source path. Keep the folder index beside that key for direct lookup;
+        // the index is revalidated against the active folder because folder replacement clears this map.
+        std::map<LLUtils::native_string_type, size_t> fThumbnailTasks;
+        std::map<ImageResidencyCacheValue, LWS::BitmapSharedPtr, std::owner_less<ImageResidencyCacheValue>>
+            fThumbnailBitmaps;
+        LWS::Window fThumbnailPopoutWindow;
+        std::unique_ptr<LWSUI::UIHost> fThumbnailPopoutHost;
+        ThumbnailControl* fThumbnailPopoutControl{};
+        LWS::EventConnection fThumbnailPopoutEvents;
+        LWSUI::ConnectionSet fThumbnailPopoutInputConnections;
+        LWSUI::Event<void(const ThumbnailControl::Viewport&)>::Connection fThumbnailPopoutViewportSubscription;
+        LLUtils::Event<void(float)>::Subscription fThumbnailScaleSubscription;
+        LLUtils::Event<void(float)>::Subscription fThumbnailPopoutScaleSubscription;
+        LLUtils::Event<void(size_t)>::Subscription fThumbnailPopoutSelectionSubscription;
+        bool fGenerateOffscreenThumbnails{};
+        bool fThumbnailBackgroundContinuationQueued{};
+        size_t fThumbnailBackgroundDistance{};
+        std::optional<LLUtils::native_string_type> fThumbnailLoadingFile;
         std::optional<std::filesystem::file_time_type> fSettingsModified;
         LWS::Clipboard fClipboardHelper;
 
@@ -469,6 +531,12 @@ namespace OIV
 
         MonitorProvider::ChangeEvent::Subscription fMonitorSubscription;
         ImageList::ImageSelectionChangEvent::Subscription fImageSelectionSubscription;
+        LWSUI::Event<void(const ThumbnailControl::Viewport&)>::Connection fThumbnailViewportSubscription;
+        LLUtils::Event<void(size_t)>::Subscription fThumbnailSelectionSubscription;
+        LLUtils::Event<void(double, bool&)>::Subscription fSubImageAltWheelSubscription;
+        LWSUI::Event<void(const LWSUI::Input&, bool&)>::Connection fThumbnailNavigationConnection;
+        LLUtils::Event<void()>::Subscription fThumbnailPopOutSubscription;
+        LWSUI::Event<void()>::Connection fLayoutChangedConnection;
 
         struct MenuItemData
         {
@@ -480,6 +548,19 @@ namespace OIV
         std::unique_ptr<ViewerMouseInput> fMouseInput;
         LWS::Timer fContextMenuTimer;
         LWS::Timer fSequencerTimer;
+        LWS::Timer fThumbnailAnimationTimer;
+        LWS::Timer fLayoutSaveTimer;
+        LWS::Timer fThumbnailScrollProfileTimer;
+        std::chrono::steady_clock::time_point fThumbnailScrollProfileWarmupStart{}, fThumbnailScrollProfileStart{};
+        std::chrono::steady_clock::time_point fThumbnailScrollProfileLastProgress{};
+        uint64_t fThumbnailScrollProfileInputCount{};
+        bool fThumbnailScrollProfileWarmupStarted{}, fThumbnailScrollProfileMeasured{};
+        bool fThumbnailScrollProfileWarmupSettled{};
+        bool fThumbnailScrollProfileWarmupReady{};
+        size_t fThumbnailScrollProfileResidentCount{}, fThumbnailScrollProfileFailedCount{};
+        bool fThumbnailScrollProfileBarDrag{};
+        bool fThumbnailScrollProfileDragging{};
+        std::filesystem::path fThumbnailScrollProfileMarkerPath;
         struct UiLifetime
         {
         };
@@ -489,5 +570,6 @@ namespace OIV
         LWS::EventConnection fWindowConnection;
         LWS::EventConnection fCanvasConnection;
         LWS::EventConnection fPlatformConnection;
+        LWS::EventConnection fThumbnailPlatformConnection;
     };
 }  // namespace OIV
