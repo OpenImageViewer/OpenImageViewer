@@ -14,7 +14,8 @@ namespace OIV
             {"showmenubar", &InterfacePreferences::menuBar},
             {"showcaption", &InterfacePreferences::caption},
             {"showstatusbar", &InterfacePreferences::statusBar},
-            {"showwelcomemessage", &InterfacePreferences::welcomeMessage}};
+            {"showwelcomemessage", &InterfacePreferences::welcomeMessage},
+            {"showthumbnailpanel", &InterfacePreferences::thumbnailPanel}};
     }  // namespace
     bool InterfacePreferences::Apply(std::string_view id, std::string_view value)
     {

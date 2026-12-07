@@ -35,6 +35,7 @@
 
 #include "ContextMenu.h"
 #include "Globals.h"
+#include "WindowPlacement.h"
 #include <OIVAppCore/ConfigurationLoader.h>
 #include "CommandRegistry.h"
 #include <OIVAppCore/ColorCorrectionCommandPolicy.h>
@@ -98,9 +99,27 @@ namespace OIV
         // Creating chrome and restoring status-bar visibility can request a redraw.
         // Defer those requests until the renderer and its label resources are initialized.
         fRefreshOperation.Begin();
-        fWindow.requestClose = [this] { CloseApplication(false); };
+        fWindow.requestClose               = [this] { CloseApplication(false); };
+        fLayout                            = LoadViewerLayout(fLayoutFile);
+        fDefaultMainClientSize             = windowConfig.clientSize;
+        fShowSubImagePanel                 = fLayout.sidebarVisible;
+        fRestoreThumbnailPopoutPending     = fLayout.thumbnailDetached;
+        fThumbnailAttachmentRestorePending = fLayout.thumbnailAttached;
+        auto mainWindowConfig              = windowConfig;
+        if (fLayout.hasMainGeometry)
+        {
+            mainWindowConfig.clientSize = fLayout.mainClientSize;
+            mainWindowConfig.position   = fLayout.mainPosition;
+#ifdef LWS_HAS_WIN32_BACKEND
+            mainWindowConfig.position.reset();
+#endif
+            mainWindowConfig.showState = fLayout.mainMaximized ? LWS::WindowShowState::Maximized
+                                                               : LWS::WindowShowState::Restored;
+            fHasRestoredMainPosition   = fLayout.mainPosition.has_value();
+        }
         if (auto preferences = LoadInterfacePreferences(fSettingsFile))
             fInterface = *preferences;
+        fShowThumbnailPanel = fInterface.thumbnailPanel;
         fWindow.ApplyInterfacePreferences(fInterface);
         fWindow.restoreMenu = [this]
         {
@@ -111,10 +130,31 @@ namespace OIV
         // Register menu commands first; the window then creates its text-only menu before shortcuts load.
         InitializeCommands();
         fWindow.SetMenuProvider([this] { return BuildMainMenu(); });
-        auto hiddenWindowConfig    = windowConfig;
+        auto hiddenWindowConfig    = mainWindowConfig;
         hiddenWindowConfig.visible = false;
         if (fWindow.Create(hiddenWindowConfig) != LWS::Result::Success)
             LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Unable to create the main window");
+#ifdef LWS_HAS_WIN32_BACKEND
+        if (fLayout.mainPosition)
+        {
+            fHasRestoredMainPosition =
+                RestoreWindowPlacement(fWindow.GetWindow(), {.position = fLayout.mainPosition},
+                                       fLayout.mainPositionScale) == LWS::Result::Success;
+        }
+#endif
+        if (fLayout.mainPosition && !IsWindowAtLeastHalfVisibleOnWorkArea(fWindow.GetWindow()))
+            fHasRestoredMainPosition = fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor) ==
+                                       LWS::Result::Success;
+        fWindow.RestorePanelSizes(fLayout.sidebarWidth, fLayout.thumbnailPanelHeight);
+        fWindow.GetThumbnailControl().SetDisplayScale(fLayout.thumbnailZoom);
+        std::ignore = fLayoutSaveTimer.SetTargetWindow(&fWindow.GetWindow());
+        fLayoutSaveTimer.SetCallback(MakeSafeCallback(
+            [this]
+            {
+                fLayoutSaveTimer.SetInterval(0);
+                SaveWindowLayout();
+            }));
+        fLayoutChangedConnection = fWindow.LayoutChanged.Connect([this] { QueueWindowLayoutSave(); });
         if (fShell.created)
             fShell.created();
         fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
@@ -134,9 +174,45 @@ namespace OIV
             [this](const LWS::AnyEvent& eventData)
             {
                 if (std::holds_alternative<LWS::EventWindowDestroying>(eventData))
+                {
+                    SaveWindowLayout();
                     Stop();
+                }
                 if (std::holds_alternative<LWS::EventWindowDestroyed>(eventData) && fShell.destroyed)
                     fShell.destroyed();
+                if (std::holds_alternative<LWS::EventMove>(eventData) ||
+                    std::holds_alternative<LWS::EventClientAreaSizeChanged>(eventData) ||
+                    std::holds_alternative<LWS::EventShowStateChanged>(eventData) ||
+                    std::holds_alternative<LWS::EventSnappingStateChanged>(eventData))
+                    QueueWindowLayoutSave();
+                if (const auto* state = std::get_if<LWS::EventShowStateChanged>(&eventData))
+                {
+                    if (state->state == LWS::WindowShowState::Minimized)
+                    {
+                        if (fThumbnailPopoutWindow.IsCreated() && fThumbnailPopoutRequestedVisible)
+                        {
+                            const auto currentState = fThumbnailPopoutWindow.GetShowState();
+                            if (currentState != LWS::WindowShowState::Minimized)
+                                fThumbnailPopoutLastShowState = currentState;
+                            fThumbnailPopoutStateBeforeMainMinimize = fThumbnailPopoutLastShowState;
+                            if (currentState != LWS::WindowShowState::Minimized)
+                                std::ignore = fThumbnailPopoutWindow.RequestShowState(LWS::WindowShowState::Minimized);
+                        }
+                    }
+                    else if (fThumbnailPopoutStateBeforeMainMinimize && fThumbnailPopoutWindow.IsCreated())
+                    {
+                        const auto restoreState = *fThumbnailPopoutStateBeforeMainMinimize;
+                        fThumbnailPopoutStateBeforeMainMinimize.reset();
+                        std::ignore = RestoreWindowPlacement(
+                            fThumbnailPopoutWindow,
+                            LWS::WindowPlacementRequest{.position = fLayout.thumbnailPosition,
+                                                        .clientSize = fLayout.thumbnailClientSize},
+                            fLayout.thumbnailPositionScale);
+                        std::ignore = fThumbnailPopoutWindow.RequestShowState(restoreState);
+                        if (fThumbnailPopoutRequestedVisible)
+                            std::ignore = fThumbnailPopoutWindow.SetVisible(true);
+                    }
+                }
                 return HandleEventCallback([&]() { return HandleMessages(eventData); }) ? LWS::EventResponse::Handled
                                                                                         : LWS::EventResponse::Unhandled;
             });
@@ -335,7 +411,7 @@ namespace OIV
                 const auto& fileList = fSession.fBrowseSessionController->GetFolderFileList();
                 bool foundFile       = JumpFiles(1) || (fSession.fSlideshowPolicy.ShouldWrap(fileList.GetCurrentIndex(),
                                                                                              fileList.GetSize()) &&
-                                                  JumpFiles(FolderFileList::IndexStart));
+                                                        JumpFiles(FolderFileList::IndexStart));
 
                 SetSlideShowEnabled(foundFile);
             }));
@@ -373,8 +449,89 @@ namespace OIV
         // Add shortcut labels after the window has already built the text-only menu.
         InitializeShortcuts();
 
+        // Apply thumbnail and interface settings before restoring the folder view so the first viewport
+        // notification uses the configured size and the pane starts hidden until its contents are known.
+        LoadSettings();
+        RestoreThumbnailPopoutAttachment();
+
         fImageSelectionSubscription = fWindow.GetImageControl().GetImageList().ImageSelectionChanged.Subscribe(
             std::bind(&Viewer::OnImageSelectionChanged, this, std::placeholders::_1));
+        fSubImageAltWheelSubscription = fWindow.GetImageControl().AltWheel.Subscribe(
+            [this](double steps, bool& handled)
+            { handled = ExecutePredefinedCommand(steps > 0 ? "PreviousSubImage" : "NextSubImage"); });
+        fThumbnailNavigationConnection = fWindow.CommandInput().Connect(
+            [this](const LWSUI::Input& input, bool& handled)
+            {
+                if (!handled && fWindow.GetShowThumbnailControl() && !fThumbnailPopoutWindow.IsVisible() &&
+                    !fWindow.HasKeyboardOverlay() && !input.control && !input.shift && !input.alt &&
+                    (input.key == LWS::KeyCode::Left || input.key == LWS::KeyCode::Right ||
+                     input.key == LWS::KeyCode::Up || input.key == LWS::KeyCode::Down ||
+                     input.key == LWS::KeyCode::PageUp || input.key == LWS::KeyCode::PageDown))
+                    handled = fWindow.GetThumbnailControl().HandleNavigationKey(input);
+            });
+        fThumbnailViewportSubscription = fWindow.GetThumbnailControl().ViewportChanged.Connect(
+            [this](const ThumbnailControl::Viewport& viewport)
+            {
+                if (!fThumbnailPopoutWindow.IsVisible())
+                    UpdateThumbnailRequests(viewport);
+            });
+        fThumbnailScaleSubscription = fWindow.GetThumbnailControl().DisplayScaleChanged.Subscribe(
+            [this](float scale)
+            {
+                fLayout.thumbnailZoom = scale;
+                QueueWindowLayoutSave();
+                if (fThumbnailPopoutControl)
+                    fThumbnailPopoutControl->SetDisplayScale(scale);
+            });
+        fThumbnailPopOutSubscription = fWindow.GetThumbnailControl().PopOutRequested.Subscribe(
+            [this] { OpenThumbnailPopout(); });
+        fThumbnailSelectionSubscription = fWindow.GetThumbnailControl().SelectionChanged.Subscribe(
+            [this](size_t index)
+            {
+                const auto& files = fWindow.GetThumbnailControl().Files();
+                if (index >= files.size())
+                    return;
+                const auto& file = files[index];
+                // The attached and popped-out controls share this folder order, so synchronize by index.
+                if (file == GetOpenedFileName())
+                {
+                    fThumbnailLoadingFile.reset();
+                    fWindow.GetThumbnailControl().SetSelectedIndex(index, false);
+                    if (fThumbnailPopoutControl)
+                        fThumbnailPopoutControl->SetSelectedIndex(index, false);
+                    UpdateThumbnailResidencyIndicators();
+                }
+                else if (fSession.fBrowseSessionController)
+                {
+                    fThumbnailLoadingFile = file;
+                    if (fSession.fBrowseSessionController->NavigateToIndex(
+                            static_cast<FolderFileList::index_type>(index)))
+                    {
+                        fWindow.GetThumbnailControl().SetSelectedIndex(index, false);
+                        if (fThumbnailPopoutControl)
+                            fThumbnailPopoutControl->SetSelectedIndex(index, false);
+                        UpdateThumbnailResidencyIndicators();
+                        fThumbnailAnimationTimer.SetInterval(50);
+                    }
+                    else
+                    {
+                        fThumbnailLoadingFile.reset();
+                        UpdateThumbnailResidencyIndicators();
+                    }
+                }
+            });
+
+        std::ignore = fThumbnailAnimationTimer.SetTargetWindow(&fWindow.GetWindow());
+        fThumbnailAnimationTimer.SetCallback(MakeSafeCallback(
+            [this]
+            {
+                if (fThumbnailLoadingFile && fShowThumbnailPanel)
+                    fWindow.GetThumbnailControl().AdvanceLoadingAnimation();
+                else
+                    fThumbnailAnimationTimer.SetInterval(0);
+            }));
+        fWindow.GetThumbnailControl().SetViewportPadding(fThumbnailPadding);
+        RefreshThumbnailFiles();
 
         std::ignore = fContextMenuTimer.SetTargetWindow(&fWindow.GetWindow());
         fContextMenuTimer.SetCallback(MakeSafeCallback([this]() { OnContextMenuTimer(); }));
@@ -395,8 +552,6 @@ namespace OIV
                                      fSession.fImageState.GetOpenedImage()->source == ImageSource::File);
 
         InitializeRawInput();
-
-        LoadSettings();
 
         if (fSession.fPendingFolderLoad.empty() == false)
         {

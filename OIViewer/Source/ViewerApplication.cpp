@@ -13,13 +13,17 @@ namespace OIV
 {
     ViewerApplication::ViewerApplication(LWS::PlatformContext& platform, const UserDirectories& directories)
         : fPlatform(platform), fUserDirectories(directories),
-          fSession(CreateViewerFileWatcher(), [&platform](std::move_only_function<void()> task)
-                   { return platform.PostTask(std::move(task)) == LWS::Result::Success; }),
+          fSession(
+              CreateViewerFileWatcher(), [&platform](std::move_only_function<void()> task)
+              { return platform.PostTask(std::move(task)) == LWS::Result::Success; }, directories.cache / "Thumbnails"),
           fTimerTopMostRetention(platform),
           fViewer(platform, fSession, directories, ResolveViewerResources(directories),
                   {
                       .created = [this]
-                      { std::ignore = fViewer.fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor); },
+                      {
+                          if (!fViewer.fHasRestoredMainPosition)
+                              std::ignore = fViewer.fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor);
+                      },
                       .ready =
                           [this]
                       {
@@ -128,7 +132,17 @@ namespace OIV
             fSettings = std::make_unique<SettingsController>(
                 fPlatform, fViewer.fResources, fViewer.fSettingsFile,
                 [this](const auto& id, const auto& value) { ApplyEditorSetting(id, LWSSettings::FormatValue(value)); },
-                std::move(extensions), fUserDirectories.config);
+                std::move(extensions), fUserDirectories.config,
+                LWS::WindowPlacement{fViewer.fLayout.settingsPosition, fViewer.fLayout.settingsClientSize},
+                fViewer.fLayout.settingsPositionScale,
+                [this](const LWS::WindowPlacement& placement, double positionScale)
+                {
+                    auto& layout = fViewer.fLayout;
+                    layout.settingsPosition = placement.position;
+                    layout.settingsClientSize = placement.clientSize;
+                    layout.settingsPositionScale = positionScale;
+                    fViewer.QueueWindowLayoutSave();
+                });
         }
         const auto result = fSettings->Show(&fViewer.GetWindow().GetWindow(), target);
         if (!result)
@@ -219,7 +233,7 @@ namespace OIV
             {
                 input.originalBounds = bounds;
                 input.onResize       = [this, source = std::move(source), bounds, opened = *opened,
-                                  generation = fSession.Image().GetSourceGeneration()](ImageResizeRequest request)
+                                        generation = fSession.Image().GetSourceGeneration()](ImageResizeRequest request)
                 { StartResize(source, bounds, opened, generation, request); };
             }
         }
@@ -299,9 +313,22 @@ namespace OIV
         }
     }
 
-    void ViewerApplication::Init(LLUtils::native_string_type path, const RendererOptions& options)
+    void ViewerApplication::Init(LLUtils::native_string_type path, const RendererOptions& options,
+                                 bool profileThumbnailScroll, std::filesystem::path profileMarkerPath,
+                                 bool profileThumbnailScrollBarDrag)
     {
         fViewer.Init(std::move(path), options, WindowConfig());
+        auto showStateEvents = fViewer.fWindow.GetWindow().Listen(
+            [this](const LWS::AnyEvent& event)
+            {
+                if (const auto* state = std::get_if<LWS::EventShowStateChanged>(&event); state && fSettings)
+                    fSettings->SetMainWindowMinimized(state->state == LWS::WindowShowState::Minimized);
+                return LWS::EventResponse::Unhandled;
+            });
+        if (showStateEvents)
+            fMainShowStateConnection = std::move(*showStateEvents);
+        if (profileThumbnailScroll)
+            fViewer.StartThumbnailScrollProfile(std::move(profileMarkerPath), profileThumbnailScrollBarDrag);
     }
     LWS::LoopResult ViewerApplication::Run()
     {

@@ -109,6 +109,8 @@ namespace OIV
                 fShell.stop();
             fRefreshTimer.Enable(false);
             fSequencerTimer.SetInterval(0);
+            fThumbnailAnimationTimer.SetInterval(0);
+            fThumbnailScrollProfileTimer.SetInterval(0);
             fTimerSlideShow.SetInterval(0);
             fSettingsReloadTimer.SetInterval(0);
             fKeyBindingsReloadTimer.SetInterval(0);
@@ -162,27 +164,28 @@ namespace OIV
     Viewer::Viewer(LWS::PlatformContext& platform, ViewerSession& session, const UserDirectories& directories,
                    ViewerResources resources, ViewerShell shell)
         : fShell(std::move(shell)), fPlatform(platform), fSession(session), fResources(std::move(resources.directory)),
-          fSettingsFile(std::move(resources.settingsFile)), fModulePath(std::move(resources.modulePath)),
-          fUserDirectories(directories), fRefreshTimer(platform,
-                                                       [this]()
-                                                       {
-                                                           HandleEventCallback(
-                                                               [this]()
-                                                               {
-                                                                   OnRefreshTimer();
-                                                                   return true;
-                                                               });
-                                                       }),
-          fWindow(platform, fResources), fRefreshOperation(
-                                             [this]()
-                                             {
-                                                 HandleEventCallback(
-                                                     [this]()
-                                                     {
-                                                         OnRefresh();
-                                                         return true;
-                                                     });
-                                             }),
+          fSettingsFile(std::move(resources.settingsFile)), fLayoutFile(directories.state / "WindowLayout.json"),
+          fModulePath(std::move(resources.modulePath)), fUserDirectories(directories),
+          fRefreshTimer(platform,
+                        [this]()
+                        {
+                            HandleEventCallback(
+                                [this]()
+                                {
+                                    OnRefreshTimer();
+                                    return true;
+                                });
+                        }),
+          fWindow(platform, fResources), fThumbnailPopoutWindow(platform), fRefreshOperation(
+                                                                               [this]()
+                                                                               {
+                                                                                   HandleEventCallback(
+                                                                                       [this]()
+                                                                                       {
+                                                                                           OnRefresh();
+                                                                                           return true;
+                                                                                       });
+                                                                               }),
           fPreserveImageSpaceSelection(
               [this]()
               {
@@ -217,7 +220,8 @@ namespace OIV
           fClipboardHelper(platform), fTimerNoActiveZoom(platform), fTimerNavigation(platform),
           fFreeType(std::make_unique<FreeType::FreeTypeConnector>()),
           fLabelManager(fFreeType.get(), fResources / "Fonts" / "CascadiaCode.ttf"), fContextMenuTimer(platform),
-          fSequencerTimer(platform)
+          fSequencerTimer(platform), fThumbnailAnimationTimer(platform), fLayoutSaveTimer(platform),
+          fThumbnailScrollProfileTimer(platform)
 
     {
         InitializePlatformState();
@@ -278,7 +282,9 @@ namespace OIV
         const auto& fallback    = fSession.fImageState.GetRetainedImage(ImageProcessingStage::Downscaled);
         const bool showFallback = presentation.image == fallback;
         RenderImageProperties properties{
-            .position        = presentation.offset,
+            // Screen-space detail crops add a scale-dependent crop offset after the base view offset
+            // was rounded. Snap the final placement so high-frequency detail keeps a stable pixel phase.
+            .position        = presentation.offset.Round(),
             .scale           = presentation.scale,
             .opacity         = 1.0,
             .visible         = showFallback,
@@ -483,6 +489,86 @@ namespace OIV
             case AppSettingsPolicy::ActionType::QuickBrowseDelay:
                 fQuickBrowseDelay = static_cast<uint16_t>(action.integralValue);
                 break;
+            case AppSettingsPolicy::ActionType::ThumbnailPadding:
+                fThumbnailPadding = static_cast<size_t>(action.integralValue);
+                fWindow.GetThumbnailControl().SetViewportPadding(fThumbnailPadding);
+                if (fThumbnailPopoutControl)
+                    fThumbnailPopoutControl->SetViewportPadding(fThumbnailPadding);
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailCache:
+                if (fSession.fImageResidencyCache)
+                    fSession.fImageResidencyCache->SetThumbnailDiskCacheEnabled(action.boolValue);
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailAlphaBlending:
+                fThumbnailAlphaBlending = action.boolValue;
+                fWindow.GetThumbnailControl().SetAlphaBlending(fThumbnailAlphaBlending);
+                if (fThumbnailPopoutControl)
+                    fThumbnailPopoutControl->SetAlphaBlending(fThumbnailAlphaBlending);
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailMaxWidth:
+            {
+                const auto width = static_cast<uint32_t>(action.integralValue);
+                if (width != fThumbnailMaxWidth)
+                {
+                    fThumbnailMaxWidth = width;
+                    if (fSession.fImageResidencyCache)
+                    {
+                        fSession.fImageResidencyCache->SetThumbnailMaxWidth(width);
+                        const auto& files = fWindow.GetThumbnailControl().Files();
+                        for (const auto& file : files)
+                            fSession.fImageResidencyCache->removeResidency(file,
+                                                                           ImageResidencyCacheItemType::Thumbnail);
+                    }
+                    fThumbnailBitmaps.clear();
+                    fThumbnailTasks.clear();
+                    fWindow.GetThumbnailControl().ClearThumbnails();
+                    if (fThumbnailPopoutControl)
+                        fThumbnailPopoutControl->ClearThumbnails();
+                    fThumbnailBackgroundDistance = 0;
+                    if (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible())
+                        UpdateThumbnailRequests((fThumbnailPopoutWindow.IsVisible() && fThumbnailPopoutControl
+                                                     ? fThumbnailPopoutControl
+                                                     : &fWindow.GetThumbnailControl())
+                                                    ->GetViewport());
+                }
+                break;
+            }
+            case AppSettingsPolicy::ActionType::ThumbnailMinZoom:
+                fThumbnailMinimumZoom = static_cast<float>(action.integralValue);
+                UpdateThumbnailZoomRange();
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailMaxZoom:
+                fThumbnailMaximumZoom = static_cast<float>(action.integralValue);
+                UpdateThumbnailZoomRange();
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailSmoothScroll:
+                fThumbnailSmoothScroll = action.boolValue;
+                fWindow.GetThumbnailControl().SetSmoothScroll(fThumbnailSmoothScroll);
+                if (fThumbnailPopoutControl)
+                    fThumbnailPopoutControl->SetSmoothScroll(fThumbnailSmoothScroll);
+                break;
+            case AppSettingsPolicy::ActionType::SidebarSmoothScroll:
+                fWindow.GetImageControl().SetSmoothScroll(action.boolValue);
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailShowWhenEmpty:
+                fShowThumbnailPanelWhenEmpty = action.boolValue;
+                UpdateThumbnailPanelVisibility();
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailSnapToMain:
+                fThumbnailSnapToMain = action.boolValue;
+                if (!fThumbnailSnapToMain)
+                    fThumbnailAttachmentRestorePending = false;
+                UpdateThumbnailPopoutSnapping();
+                break;
+            case AppSettingsPolicy::ActionType::ThumbnailGenerateOffscreen:
+                fGenerateOffscreenThumbnails = action.boolValue;
+                fThumbnailBackgroundDistance = 0;
+                if (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible())
+                    UpdateThumbnailRequests((fThumbnailPopoutWindow.IsVisible() && fThumbnailPopoutControl
+                                                 ? fThumbnailPopoutControl
+                                                 : &fWindow.GetThumbnailControl())
+                                                ->GetViewport());
+                break;
             case AppSettingsPolicy::ActionType::AnimationMinFrameInterval:
             case AppSettingsPolicy::ActionType::AnimationSlowFrameInterval:
             case AppSettingsPolicy::ActionType::AnimationSlowSpeedPercent:
@@ -600,6 +686,8 @@ namespace OIV
             if (!AppSettingsPolicy::StageAnimationSetting(action, animation))
                 ApplySetting(action);
         }
+        fShowThumbnailPanel = fInterface.thumbnailPanel;
+        UpdateThumbnailPanelVisibility();
         ApplyInterface(false);
         UpdateWelcomeMessage();
         // Limits depend on the whole set. Intermediate settings can otherwise clamp a speed

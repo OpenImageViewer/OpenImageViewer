@@ -112,6 +112,45 @@ namespace OIV
             return {ActionType::SlideshowInterval, 0.0, ParseIntegral(value)};
         if (key == LLUTILS_TEXT("viewsettings/quickbrowsedelay"))
             return {ActionType::QuickBrowseDelay, 0.0, ParseIntegral(value)};
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailpadding"))
+        {
+            const auto count = ParseIntegral(value);
+            return count >= 0 && count <= 32 ? Action{ActionType::ThumbnailPadding, 0.0, count} : Action{};
+        }
+        if (key == LLUTILS_TEXT("viewsettings/cachethumbnails"))
+            return {ActionType::ThumbnailCache, 0.0, 0, ParseBool(value)};
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailalphablending"))
+            return {ActionType::ThumbnailAlphaBlending, 0.0, 0, ParseBool(value)};
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailmaxwidth"))
+        {
+            const auto width = ParseIntegral(value);
+            return width >= 32 && width <= 512 && width % 16 == 0 ? Action{ActionType::ThumbnailMaxWidth, 0.0, width}
+                                                                  : Action{};
+        }
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailminzoom"))
+        {
+            const auto percent = ParseIntegral(value);
+            return percent >= 25 && percent <= 400 && percent % 5 == 0
+                       ? Action{ActionType::ThumbnailMinZoom, 0.0, percent}
+                       : Action{};
+        }
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailmaxzoom"))
+        {
+            const auto percent = ParseIntegral(value);
+            return percent >= 25 && percent <= 400 && percent % 5 == 0
+                       ? Action{ActionType::ThumbnailMaxZoom, 0.0, percent}
+                       : Action{};
+        }
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailsmoothscroll"))
+            return {ActionType::ThumbnailSmoothScroll, 0.0, 0, ParseBool(value)};
+        if (key == LLUTILS_TEXT("viewsettings/sidebarsmoothscroll"))
+            return {ActionType::SidebarSmoothScroll, 0.0, 0, ParseBool(value)};
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailshowwhenempty"))
+            return {ActionType::ThumbnailShowWhenEmpty, 0.0, 0, ParseBool(value)};
+        if (key == LLUTILS_TEXT("viewsettings/thumbnailsnaptomain"))
+            return {ActionType::ThumbnailSnapToMain, 0.0, 0, ParseBool(value)};
+        if (key == LLUTILS_TEXT("viewsettings/generateoffscreen"))
+            return {ActionType::ThumbnailGenerateOffscreen, 0.0, 0, ParseBool(value)};
         if (key == LLUTILS_TEXT("animation/minframeintervalms") ||
             key == LLUTILS_TEXT("animation/slowframeintervalms") || key == LLUTILS_TEXT("animation/slowspeedpercent"))
         {

@@ -17,6 +17,7 @@ namespace OIV
             .navigation           = browsing,
             .subImages            = IsSubImagesVisible(),
             .showSubImages        = fShowSubImagePanel,
+            .showThumbnailPanel   = fShowThumbnailPanel,
             .fullscreen           = mode == LWS::WindowMode::Fullscreen,
             .multiFullscreen      = mode == LWS::WindowMode::FullscreenAllMonitors,
             .grid                 = fSession.fIsGridEnabled,

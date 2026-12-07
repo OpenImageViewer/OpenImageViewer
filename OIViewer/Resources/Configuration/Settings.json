@@ -18,6 +18,17 @@
     "minimagesize": 150.0,
     "slideshowinterval": 2000.0,
     "quickbrowsedelay": 100.0,
+    "thumbnailpadding": 3,
+    "thumbnailmaxwidth": 128,
+    "thumbnailalphablending": true,
+    "thumbnailminzoom": 50,
+    "thumbnailmaxzoom": 200,
+    "thumbnailsmoothscroll": true,
+    "sidebarsmoothscroll": true,
+    "thumbnailshowwhenempty": false,
+    "thumbnailsnaptomain": false,
+    "cachethumbnails": true,
+    "generateoffscreen": false,
     "imagemargins": {
       "x": 0.25,
       "y": 0.25
@@ -27,7 +38,8 @@
       "showmenubar": true,
       "showcaption": true,
       "showstatusbar": false,
-      "showwelcomemessage": true
+      "showwelcomemessage": true,
+      "showthumbnailpanel": false
     }
   },
   "animation": {

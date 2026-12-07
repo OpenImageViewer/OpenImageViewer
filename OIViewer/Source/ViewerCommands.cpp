@@ -210,11 +210,54 @@ namespace OIV
         {
             fShowSubImagePanel = !fShowSubImagePanel;
             ApplyInterface(false);
+            QueueWindowLayoutSave();
+        }
+        else if (type == "toggleThumbnailPanel")
+        {
+            if (fThumbnailPopoutWindow.IsVisible())
+            {
+                std::ignore                        = fThumbnailPopoutWindow.SetVisible(false);
+                fThumbnailPopoutRequestedVisible   = false;
+                fThumbnailAttachmentRestorePending = false;
+                fShowThumbnailPanel                = true;
+            }
+            fShowThumbnailPanel                 = !fShowThumbnailPanel;
+            fInterface.thumbnailPanel           = fShowThumbnailPanel;
+            fThumbnailPanelVisibilityOverridden = true;
+            fThumbnailPanelHiddenForEmptyFolder = false;
+            UpdateThumbnailPanelVisibility();
+            if (fShowThumbnailPanel)
+                UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+            else
+            {
+                fThumbnailLoadingFile.reset();
+                for (const auto& entry : fThumbnailTasks)
+                    if (fSession.fImageResidencyCache &&
+                        fSession.fImageResidencyCache->getResidencyState(
+                            fWindow.GetThumbnailControl().Files()[entry.second],
+                            ImageResidencyCacheItemType::Thumbnail) == ResidencyState::Pending)
+                        fSession.fImageResidencyCache->removeResidency(
+                            fWindow.GetThumbnailControl().Files()[entry.second],
+                            ImageResidencyCacheItemType::Thumbnail);
+                fThumbnailTasks.clear();
+                fThumbnailAnimationTimer.SetInterval(0);
+            }
+            ApplyInterface(true);
+            QueueWindowLayoutSave();
+        }
+        else if (type == "resetWindowLayout")
+        {
+            ResetWindowLayout();
         }
         else if (type == "restoreDefaultInterface")
         {
-            fInterface         = {};
-            fShowSubImagePanel = true;
+            fInterface                          = {};
+            fShowSubImagePanel                  = true;
+            fShowThumbnailPanel                 = false;
+            fInterface.thumbnailPanel           = false;
+            fThumbnailPanelVisibilityOverridden = true;
+            fThumbnailPanelHiddenForEmptyFolder = false;
+            UpdateThumbnailPanelVisibility();
             ApplyInterface(true);
         }
         else if (type == "toggleStatusBar")

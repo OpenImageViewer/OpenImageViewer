@@ -336,7 +336,7 @@ namespace OIV
             {
                 if (transparent_)
                     checkerboard(imageX, imageY, imageWidth, imageHeight);
-                canvas.Image(bitmap_->GetBuffer(), imageX, imageY, imageWidth, imageHeight);
+                canvas.Image(bitmap_, imageX, imageY, imageWidth, imageHeight);
             }
             else
             {

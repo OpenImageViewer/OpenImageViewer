@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ImageControl.h"
+#include "ThumbnailControl.h"
 #include "UI/InterfacePreferences.h"
 #include <LWSUI/Menu.hpp>
 
@@ -17,6 +18,7 @@
 
 namespace LWSUI
 {
+    class Control;
     class UIHost;
     class Label;
     class Panel;
@@ -67,6 +69,8 @@ namespace OIV
         [[nodiscard]] LWS::Point GetCanvasMousePosition() const;
 
         ImageControl& GetImageControl();
+        ThumbnailControl& GetThumbnailControl();
+        LWS::Window& GetThumbnailWindow() { return fThumbnailWindow; }
         void SetCursorType(CursorType type);
         void ShowCanvas();
         void UpdateLayout();
@@ -77,13 +81,22 @@ namespace OIV
         void SetMenuProvider(std::function<std::vector<LWSUI::MenuBarItem>()> provider);
         void RefreshMenu();
         void ApplyInterfacePreferences(const InterfacePreferences& preferences);
+        void RestorePanelSizes(float sidebarWidth, float thumbnailHeight);
+        void ResetPanelSizes();
+        [[nodiscard]] float SidebarPanelWidth() const { return fSidebarWidth; }
+        [[nodiscard]] float ThumbnailPanelHeight() const { return fThumbnailPanelHeight; }
+        [[nodiscard]] bool GetShowThumbnailControl() const { return fShowThumbnailControl; }
+        LWSUI::Event<void()> LayoutChanged;
+        bool HasKeyboardOverlay() const;
         bool MenuOwnsKeyboard() const;
+        LWSUI::Event<void(const LWSUI::Input&, bool&)>& CommandInput();
         bool DeferShortcutToMenu(LWS::KeyCode key, bool control, bool alt, bool shift) const;
         std::function<void()> restoreMenu;
         const LWS::BitmapSharedPtr& ApplicationIcon() const { return fApplicationIcon; }
         [[nodiscard]] LWS::Result Destroy();
         void ShowStatusBar(bool show);
         void SetShowImageControl(bool show);
+        void SetShowThumbnailControl(bool show);
         LWS::Window& GetCanvasWindow();
         void SetStatusBarText(LLUtils::native_string_type message, int part, int type);
         void SetIsTrayWindow(bool isTrayWindow);
@@ -105,13 +118,18 @@ namespace OIV
 
         LWS::Window fWindow;
         LWS::Window fCanvasWindow;
+        LWS::Window fThumbnailWindow;
         LWS::BitmapSharedPtr fApplicationIcon;
         std::unique_ptr<LWSUI::UIHost> fChromeHost;
+        std::unique_ptr<LWSUI::UIHost> fThumbnailHost;
         InterfacePreferences fInterface;
         std::function<std::vector<LWSUI::MenuBarItem>()> fMenuProvider;
         LWSUI::Label* fTitleLabel     = nullptr;
         bool fShowStatusBar           = true;
         bool fShowImageControl        = false;
+        float fSidebarWidth           = 160;
+        float fThumbnailPanelHeight   = 240;
+        bool fShowThumbnailControl    = false;
         bool fHasBeenShown            = false;
         CursorType fCurrentCursorType = CursorType::SystemDefault;
         std::array<LWS::Cursor, static_cast<size_t>(CursorType::Count) - 1> fCursors{
@@ -124,11 +142,18 @@ namespace OIV
             LWS::Cursor::FromShape(LWS::CursorShape::SizeNESW), LWS::Cursor::FromShape(LWS::CursorShape::SizeNWSE),
             LWS::Cursor::FromShape(LWS::CursorShape::SizeAll),
         };
-        bool fCursorsInitialized         = false;
-        ImageControl* fImageControl      = nullptr;
-        LWSUI::Panel* fSidebarLayout     = nullptr;
-        LWSUI::SplitPanel* fSidebarSplit = nullptr;
+        bool fCursorsInitialized            = false;
+        ImageControl* fImageControl         = nullptr;
+        LWSUI::Panel* fSidebarLayout        = nullptr;
+        LWSUI::Panel* fRootLayout           = nullptr;
+        LWSUI::SplitPanel* fSidebarSplit    = nullptr;
+        LWSUI::SplitPanel* fThumbnailSplit  = nullptr;
+        ThumbnailControl* fThumbnailControl = nullptr;
+        LWSUI::Control* fThumbnailSlot = nullptr;
+        LWSUI::Event<void(float, LWSUI::EditPhase)>::Connection fSidebarLayoutConnection;
+        LWSUI::Event<void(float, LWSUI::EditPhase)>::Connection fThumbnailLayoutConnection;
         std::unique_ptr<NativeState> fNativeState;
         LWS::EventConnection fEventConnection;
+        LWS::EventConnection fThumbnailInputConnection;
     };
 }  // namespace OIV

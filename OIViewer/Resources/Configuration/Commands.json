@@ -463,10 +463,22 @@
       "arguments": "type=toggleSubImagePanel"
     },
     {
+      "GroupID": "ToggleThumbnailPanel",
+      "DisplayName": "Toggle thumbnail panel",
+      "Name": "cmd_view_state",
+      "arguments": "type=toggleThumbnailPanel"
+    },
+    {
       "GroupID": "RestoreDefaultInterface",
       "DisplayName": "Restore default interface",
       "Name": "cmd_view_state",
       "arguments": "type=restoreDefaultInterface"
+    },
+    {
+      "GroupID": "ResetWindowLayout",
+      "DisplayName": "Reset window layout",
+      "Name": "cmd_view_state",
+      "arguments": "type=resetWindowLayout"
     },
     {
       "GroupID": "ShowAbout",

@@ -27,6 +27,7 @@ namespace OIV
     {
         constexpr float SidebarMaximumWidth = 260;
         constexpr float SidebarDividerWidth = 5;
+        constexpr float DefaultThumbnailPanelHeight = 240;
 
 #ifdef LWS_HAS_WIN32_BACKEND
         // First-show workaround: temporarily layer and hide the HWND until its custom LWS chrome is painted;
@@ -81,7 +82,7 @@ namespace OIV
                 const auto b = Bounds();
                 std::ignore  = fWindow.RequestPlacement(
                     {.position   = LWS::Point{int32_t(std::lround(b.x)), int32_t(std::lround(b.y))},
-                      .clientSize = LWS::LogicalSize{std::max(1, int32_t(std::lround(b.width))),
+                     .clientSize = LWS::LogicalSize{std::max(1, int32_t(std::lround(b.width))),
                                                     std::max(1, int32_t(std::lround(b.height)))}});
             }
 
@@ -129,6 +130,8 @@ namespace OIV
         const LWS::Result result = fWindow.SetVisible(visible);
         if (result == LWS::Result::Success && showing && fChromeHost)
             fChromeHost->Update();
+        if (result == LWS::Result::Success && showing && fThumbnailHost)
+            fThumbnailHost->Update();
 #ifdef LWS_HAS_WIN32_BACKEND
         if (initialShow && handle != nullptr)
         {
@@ -175,6 +178,8 @@ namespace OIV
                                                                : fCursors[static_cast<size_t>(type) - 1];
         std::ignore        = fWindow.SetMouseCursor(cursor);
         std::ignore        = fCanvasWindow.SetMouseCursor(cursor);
+        if (fThumbnailWindow.IsCreated())
+            std::ignore = fThumbnailWindow.SetMouseCursor(cursor);
     }
 
     void MainWindow::InitializeCursors()
@@ -234,6 +239,31 @@ namespace OIV
             std::ignore = fWindow.Destroy();
             return result;
         }
+#ifdef LWS_HAS_WIN32_BACKEND
+        if (fThumbnailWindow.Create({.parent = &fWindow, .position = LWS::Point{0, 0},
+                                     .clientSize = LWS::LogicalSize{1, 1}, .visible = false}) ==
+            LWS::Result::Success)
+        {
+            // The strip has a separate native child window and UI host. Give that HWND keyboard focus
+            // when its control receives a mouse press so its logical focus can receive later key events.
+            auto focusConnection = fThumbnailWindow.Listen(
+                [this](const LWS::AnyEvent& eventData)
+                {
+                    if (const auto* button = std::get_if<LWS::EventMouseButton>(&eventData);
+                        button && button->pressed && button->button == LWS::MouseButton::Left)
+                        if (const auto hwnd = LWS::Win32::GetHwnd(fThumbnailWindow); hwnd)
+                            ::SetFocus(*hwnd);
+                    return LWS::EventResponse::Unhandled;
+                });
+            if (!focusConnection)
+                LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState,
+                             "Unable to register thumbnail window focus listener");
+            fThumbnailInputConnection = std::move(*focusConnection);
+            fThumbnailHost = std::make_unique<LWSUI::UIHost>(fThumbnailWindow);
+            fThumbnailHost->SetRedrawOnResize(true);
+            std::ignore = fThumbnailHost->SetWindowRenderTarget();
+        }
+#endif
         // The chrome and sidebar share one UI surface. The native canvas remains separate
         // so repainting controls cannot overwrite the renderer, including in embedded viewers.
         LWSUI::Theme theme;
@@ -277,14 +307,55 @@ namespace OIV
         auto split = std::make_unique<LWSUI::SplitPanel>(std::make_unique<CanvasSlot>(fCanvasWindow), std::move(images),
                                                          LWSUI::Orientation::Horizontal);
         fSidebarSplit = split.get();
-        split->SetDefaultTrailingSize(160);
+        split->SetDefaultTrailingSize(fSidebarWidth);
         split->SetMinimumSizes(100, 90);
         split->SetDividerSize(SidebarDividerWidth);
         auto sidebar               = std::make_unique<LWSUI::Panel>(std::move(split));
         fSidebarLayout             = sidebar.get();
         sidebar->paintBackground   = false;
         sidebar->hitTestBackground = false;
-        fChromeHost->SetRoot(std::move(sidebar));
+        auto thumbnails            = std::make_unique<ThumbnailControl>();
+        fThumbnailControl          = thumbnails.get();
+        thumbnails->SetVisible(fThumbnailHost ? true : fShowThumbnailControl);
+        std::unique_ptr<LWSUI::Control> thumbnailPane;
+        if (fThumbnailHost)
+        {
+            fThumbnailHost->SetRoot(std::move(thumbnails));
+            auto slot = std::make_unique<CanvasSlot>(fThumbnailWindow);
+            fThumbnailSlot = slot.get();
+            thumbnailPane = std::move(slot);
+        }
+        else
+            thumbnailPane = std::move(thumbnails);
+        auto root       = std::make_unique<LWSUI::SplitPanel>(std::move(sidebar), std::move(thumbnailPane),
+                                                              LWSUI::Orientation::Vertical);
+        fThumbnailSplit = root.get();
+        root->SetDefaultTrailingSize(fThumbnailPanelHeight);
+        root->SetMinimumSizes(120, 80);
+        root->SetDividerSize(SidebarDividerWidth);
+        auto rootLayout             = std::make_unique<LWSUI::Panel>(std::move(root));
+        fRootLayout                 = rootLayout.get();
+        rootLayout->paintBackground = false;
+        fChromeHost->SetRoot(std::move(rootLayout));
+        fSidebarLayoutConnection = fSidebarSplit->OnEdit.Connect(
+            [this](float ratio, LWSUI::EditPhase phase)
+            {
+                if (phase == LWSUI::EditPhase::Commit)
+                {
+                    fSidebarWidth = std::max(80.f, (fSidebarSplit->Bounds().width - SidebarDividerWidth) * (1.f - ratio));
+                    LayoutChanged.Raise();
+                }
+            });
+        fThumbnailLayoutConnection = fThumbnailSplit->OnEdit.Connect(
+            [this](float ratio, LWSUI::EditPhase phase)
+            {
+                if (phase == LWSUI::EditPhase::Commit)
+                {
+                    fThumbnailPanelHeight = std::max(
+                        80.f, (fThumbnailSplit->Bounds().height - SidebarDividerWidth) * (1.f - ratio));
+                    LayoutChanged.Raise();
+                }
+            });
         fChromeHost->SetRedrawOnResize(true);
         SetTitle(fWindow.GetTitle());
         ApplyInterfacePreferences(fInterface);
@@ -316,6 +387,17 @@ namespace OIV
     bool MainWindow::MenuOwnsKeyboard() const
     {
         return fChromeHost && fChromeHost->HasOpenMenu();
+    }
+
+    LWSUI::Event<void(const LWSUI::Input&, bool&)>& MainWindow::CommandInput()
+    {
+        return fChromeHost->OnCommandInput;
+    }
+
+    bool MainWindow::HasKeyboardOverlay() const
+    {
+        return fChromeHost &&
+               (fChromeHost->HasOpenMenu() || fChromeHost->HasPopup() || fChromeHost->HasContextMenu());
     }
 
     bool MainWindow::DeferShortcutToMenu(LWS::KeyCode key, bool control, bool alt, bool shift) const
@@ -352,10 +434,10 @@ namespace OIV
         {
             const auto& platform = fWindow.GetPlatformContext();
             const bool modified  = platform.IsKeyPressed(LWS::KeyCode::Control).value_or(false) ||
-                                  platform.IsKeyPressed(LWS::KeyCode::Shift).value_or(false);
-            refresh = !modified && !key->repeat &&
-                      (key->key == LWS::KeyCode::Alt || key->key == LWS::KeyCode::LAlt ||
-                       key->key == LWS::KeyCode::RAlt || key->key == LWS::KeyCode::F10);
+                                   platform.IsKeyPressed(LWS::KeyCode::Shift).value_or(false);
+            refresh              = !modified && !key->repeat &&
+                                   (key->key == LWS::KeyCode::Alt || key->key == LWS::KeyCode::LAlt ||
+                                    key->key == LWS::KeyCode::RAlt || key->key == LWS::KeyCode::F10);
             if (refresh && key->key == LWS::KeyCode::F10 && (!fInterface.caption || !fInterface.menuBar) && restoreMenu)
                 restoreMenu();
         }
@@ -413,22 +495,55 @@ namespace OIV
         const int32_t statusHeight = fWindow.GetClientAreaMetrics().logical.y - canvasSize.y;
         canvasSize.x               = std::max(canvasSize.x, 1);
         canvasSize.y               = std::max(canvasSize.y - titleHeight, 1);
-        if (!fShowImageControl)
+        if (!fShowImageControl && !fShowThumbnailControl)
             std::ignore = fCanvasWindow.RequestPlacement(
                 {.position = LWS::Point{0, titleHeight}, .clientSize = canvasSize});
 
         if (fSidebarLayout)
         {
+            if (!fShowImageControl && fImageControl->Visible())
+                fSidebarWidth = fImageControl->Bounds().width;
             fImageControl->SetVisible(fShowImageControl);
-            fSidebarSplit->SetVisible(fShowImageControl);
+            fSidebarSplit->SetVisible(fShowImageControl || fShowThumbnailControl);
+            fThumbnailControl->SetVisible(fThumbnailHost ? true : fShowThumbnailControl);
+            if (fThumbnailSlot)
+                fThumbnailSlot->SetVisible(fShowThumbnailControl);
+            fThumbnailSplit->SetVisible(true);
             // Reserve the remaining width for the canvas so the splitter cannot overgrow the sidebar.
-            fSidebarSplit->SetMinimumSizes(
-                std::max(100.f, float(canvasSize.x) - SidebarDividerWidth - SidebarMaximumWidth), 90);
-            fSidebarLayout->padding = {0, 0, 0, float(statusHeight)};
+            fSidebarSplit->SetMinimumSizes(std::max(100.f,
+                                                    float(canvasSize.x) - SidebarDividerWidth - SidebarMaximumWidth),
+                                           fShowImageControl ? 90.f : 0.f);
+            fSidebarSplit->SetDividerSize(fShowImageControl ? SidebarDividerWidth : 0.f);
+            if (fShowImageControl)
+            {
+                if (fSidebarSplit->Ratio() == 1.f)
+                    fSidebarSplit->SetDefaultTrailingSize(fSidebarWidth);
+            }
+            else
+                fSidebarSplit->SetRatio(1.f);
+            fSidebarLayout->padding = {};
+            fRootLayout->padding    = {0, 0, 0, float(statusHeight)};
             // Arrange immediately for hidden/embedded windows as well as normal UI frames.
-            fSidebarLayout->Measure({float(canvasSize.x), float(canvasSize.y + statusHeight)});
-            fSidebarLayout->Arrange({0, float(titleHeight), float(canvasSize.x), float(canvasSize.y + statusHeight)});
+            const auto fullSize = LWSUI::Size{float(canvasSize.x), float(canvasSize.y + statusHeight)};
+            if (fShowThumbnailControl)
+            {
+                fThumbnailSplit->SetMinimumSizes(80.f, 80.f);
+                fThumbnailSplit->SetDividerSize(SidebarDividerWidth);
+                fThumbnailSplit->SetDefaultTrailingSize(fThumbnailPanelHeight);
+                fRootLayout->Measure(fullSize);
+                fRootLayout->Arrange({0, float(titleHeight), fullSize.width, fullSize.height});
+            }
+            else
+            {
+                fThumbnailSplit->SetMinimumSizes(0.f, 0.f);
+                fThumbnailSplit->SetDividerSize(0.f);
+                fThumbnailSplit->SetRatio(1.f);
+                fRootLayout->Measure(fullSize);
+                fRootLayout->Arrange({0, float(titleHeight), fullSize.width, fullSize.height});
+            }
             fChromeHost->Invalidate(true);
+            if (fThumbnailHost)
+                std::ignore = fThumbnailWindow.SetVisible(fShowThumbnailControl);
         }
     }
 
@@ -450,6 +565,32 @@ namespace OIV
         UpdateLayout();
     }
 
+    void MainWindow::SetShowThumbnailControl(bool show)
+    {
+        if (show == fShowThumbnailControl)
+            return;
+        if (!show && fShowThumbnailControl)
+            fThumbnailPanelHeight = fThumbnailControl->Bounds().height;
+        fShowThumbnailControl = show;
+        UpdateLayout();
+    }
+
+    void MainWindow::RestorePanelSizes(float sidebarWidth, float thumbnailHeight)
+    {
+        fSidebarWidth         = std::clamp(sidebarWidth, 80.f, 4096.f);
+        fThumbnailPanelHeight = std::clamp(thumbnailHeight, 80.f, 4096.f);
+        if (fSidebarSplit)
+            fSidebarSplit->SetDefaultTrailingSize(fSidebarWidth);
+        if (fThumbnailSplit)
+            fThumbnailSplit->SetDefaultTrailingSize(fThumbnailPanelHeight);
+        UpdateLayout();
+    }
+
+    void MainWindow::ResetPanelSizes()
+    {
+        RestorePanelSizes(160.f, DefaultThumbnailPanelHeight);
+    }
+
     LWS::PixelSize MainWindow::GetCanvasPixelSize() const
     {
         const auto size = fCanvasWindow.GetClientAreaMetrics();
@@ -468,6 +609,11 @@ namespace OIV
     ImageControl& MainWindow::GetImageControl()
     {
         return *fImageControl;
+    }
+
+    ThumbnailControl& MainWindow::GetThumbnailControl()
+    {
+        return *fThumbnailControl;
     }
 
     LWS::Window& MainWindow::GetCanvasWindow()

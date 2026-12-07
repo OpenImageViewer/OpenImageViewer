@@ -1,6 +1,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <ContextMenu.h>
+#include <ImageControl.h>
 #include <ImageList.h>
 #include <LLUtils/Exception.h>
 #include <LWS/Platform.hpp>
@@ -19,7 +20,7 @@ static_assert(!std::is_move_assignable_v<ImageList>);
 TEST_CASE("ImageList keeps portable selection state", "[oiviewer][platform]")
 {
     ImageList imageList;
-    int selectedIndex        = -1;
+    int selectedIndex          = -1;
     auto selectionSubscription = imageList.ImageSelectionChanged.Subscribe(
         [&](const ImageList::ImageSelectionChangeArgs& args) { selectedIndex = args.imageIndex; });
 
@@ -77,6 +78,41 @@ TEST_CASE("ImageList owns visible row layout and hit testing", "[oiviewer][platf
     const LWS::Rect secondRow = imageList.GetRowRect(2, 240);
     REQUIRE(secondRow.GetCorner(LLUtils::Corner::TopLeft) == LLUtils::PointI32{0, 80});
     REQUIRE(secondRow.GetCorner(LLUtils::Corner::BottomRight) == LLUtils::PointI32{240, 160});
+}
+
+TEST_CASE("ImageList supports fractional sidebar scrolling", "[oiviewer][platform]")
+{
+    ImageList imageList;
+    imageList.SetImage({.index = 0, .title = "first"});
+    imageList.SetImage({.index = 1, .title = "second"});
+    imageList.SetImage({.index = 2, .title = "third"});
+    imageList.SetViewportHeight(100);
+
+    imageList.SetScrollOffset(0.5);
+    REQUIRE(imageList.GetScrollOffset() == 0.5);
+    REQUIRE(imageList.GetScrollPosition() == 0);
+    REQUIRE(imageList.GetVisibleRange().last == 2);
+    REQUIRE(imageList.GetImageIndexAt(0) == 0);
+    REQUIRE(imageList.GetImageIndexAt(40) == 1);
+
+    imageList.SetPos(1);
+    REQUIRE(imageList.GetScrollOffset() == 1.0);
+}
+
+TEST_CASE("Image sidebar arrow keys move the selected image", "[oiviewer][platform]")
+{
+    OIV::ImageControl control;
+    control.GetImageList().SetImage({.index = 0, .title = "first"});
+    control.GetImageList().SetImage({.index = 1, .title = "second"});
+    control.GetImageList().SetImage({.index = 2, .title = "third"});
+    control.GetImageList().SetViewportHeight(160);
+    control.GetImageList().SetSelected(1);
+
+    REQUIRE(control.Focusable());
+    REQUIRE(control.Dispatch({.kind = LWSUI::InputKind::KeyDown, .key = LWS::KeyCode::Up}));
+    CHECK(control.GetImageList().GetSelected() == 0);
+    REQUIRE(control.Dispatch({.kind = LWSUI::InputKind::KeyDown, .key = LWS::KeyCode::Down}));
+    CHECK(control.GetImageList().GetSelected() == 1);
 }
 
 TEST_CASE("ContextMenu supports both viewer item models", "[oiviewer][platform]")

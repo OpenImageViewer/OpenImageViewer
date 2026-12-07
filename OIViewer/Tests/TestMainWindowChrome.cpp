@@ -74,8 +74,8 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
             return items;
         });
     REQUIRE(window.Create({.clientSize = LWS::LogicalSize{640, 480},
-                           .styles     = LWS::WindowStyleFlags(LWS::WindowStyle::ResizableBorder)}) ==
-            LWS::Result::Success);
+                           .styles     = LWS::WindowStyle::ResizableBorder |
+                                         LWS::WindowStyle::CaptionlessMaximizeButton}) == LWS::Result::Success);
     REQUIRE(menuBuilds > 0);
     CHECK(menuBuiltWhileHidden);
     CHECK_FALSE(window.GetWindow().IsVisible());
@@ -94,13 +94,29 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
     CHECK(window.GetCanvasWindow().IsVisible());
     std::ignore = platform.ProcessMessages();
     CHECK(canvasTop() > 0);
+    RECT client{};
+    REQUIRE(GetClientRect(main, &client));
+    POINT maximizeButton{client.right - 48, 16};
+    REQUIRE(ClientToScreen(main, &maximizeButton));
+    const LPARAM maximizePosition = MAKELPARAM(maximizeButton.x, maximizeButton.y);
+    CHECK(SendMessageW(main, WM_NCHITTEST, 0, maximizePosition) == HTMAXBUTTON);
+    SendMessageW(main, WM_NCMOUSEMOVE, HTMAXBUTTON, maximizePosition);
+    SendMessageW(main, WM_NCLBUTTONDOWN, HTMAXBUTTON, maximizePosition);
+    SendMessageW(main, WM_NCLBUTTONUP, HTMAXBUTTON, maximizePosition);
+    std::ignore = platform.ProcessMessages();
+    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Maximized);
+    REQUIRE(window.GetWindow().RequestShowState(LWS::WindowShowState::Restored) == LWS::Result::Success);
+    std::ignore = platform.ProcessMessages();
+    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Restored);
     const unsigned basicMenuBuilds = menuBuilds;
-    menuHasShortcuts              = true;
+    menuHasShortcuts               = true;
     window.RefreshMenu();
     CHECK(menuBuilds > basicMenuBuilds);
-    const auto style  = GetWindowLongPtrW(main, GWL_STYLE);
+    const auto style = GetWindowLongPtrW(main, GWL_STYLE);
     CHECK((style & WS_CAPTION) == 0);
     CHECK((style & WS_THICKFRAME) != 0);
+    CHECK((style & WS_SYSMENU) != 0);
+    CHECK((style & WS_MAXIMIZEBOX) != 0);
     CHECK(GetParent(canvas) == main);
     POINT imagePoint{100, 100};
     REQUIRE(ClientToScreen(canvas, &imagePoint));
