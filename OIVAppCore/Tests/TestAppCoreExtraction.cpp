@@ -869,6 +869,49 @@ TEST_CASE("AppSettingsPolicy maps setting changes to typed actions", "[AppCore]"
     action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/quickbrowsedelay"), LLUTILS_TEXT("75"));
     REQUIRE(action.type == ActionType::QuickBrowseDelay);
     REQUIRE(action.integralValue == 75);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailpadding"), LLUTILS_TEXT("8"));
+    REQUIRE(action.type == ActionType::ThumbnailPadding);
+    CHECK(action.integralValue == 8);
+    CHECK(OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailpadding"), LLUTILS_TEXT("33")).type ==
+          ActionType::None);
+
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailmaxwidth"), LLUTILS_TEXT("256"));
+    CHECK(action.type == ActionType::ThumbnailMaxWidth);
+    CHECK(action.integralValue == 256);
+    CHECK(
+        OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailmaxwidth"), LLUTILS_TEXT("250")).type ==
+        ActionType::None);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailminzoom"), LLUTILS_TEXT("50"));
+    CHECK(action.type == ActionType::ThumbnailMinZoom);
+    CHECK(action.integralValue == 50);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailmaxzoom"), LLUTILS_TEXT("200"));
+    CHECK(action.type == ActionType::ThumbnailMaxZoom);
+    CHECK(action.integralValue == 200);
+    CHECK(OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailmaxzoom"), LLUTILS_TEXT("21")).type ==
+          ActionType::None);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailsmoothscroll"),
+                                                 LLUTILS_TEXT("true"));
+    CHECK(action.type == ActionType::ThumbnailSmoothScroll);
+    CHECK(action.boolValue);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/sidebarsmoothscroll"),
+                                                 LLUTILS_TEXT("false"));
+    CHECK(action.type == ActionType::SidebarSmoothScroll);
+    CHECK_FALSE(action.boolValue);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailshowwhenempty"),
+                                                 LLUTILS_TEXT("true"));
+    CHECK(action.type == ActionType::ThumbnailShowWhenEmpty);
+    CHECK(action.boolValue);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailsnaptomain"),
+                                                 LLUTILS_TEXT("true"));
+    CHECK(action.type == ActionType::ThumbnailSnapToMain);
+    CHECK(action.boolValue);
+
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/cachethumbnails"), LLUTILS_TEXT("false"));
+    CHECK(action.type == ActionType::ThumbnailCache);
+    CHECK_FALSE(action.boolValue);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/generateoffscreen"), LLUTILS_TEXT("true"));
+    CHECK(action.type == ActionType::ThumbnailGenerateOffscreen);
+    CHECK(action.boolValue);
 
     action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("autoscroll/deadzoneradius"), LLUTILS_TEXT("40"));
     REQUIRE(action.type == ActionType::AutoScrollDeadZoneRadius);
@@ -1311,7 +1354,7 @@ TEST_CASE("BrowseSessionController ignores stale navigation success after sort o
 
     REQUIRE(controller.CommitCurrentFile(fileB.native()).has_value());
     REQUIRE(controller.GetFolderFileList().GetCurrentIndex() == 1);
-    REQUIRE(controller.JumpFiles(1));
+    REQUIRE(controller.NavigateToIndex(2));
 
     const auto staleCompletion = waitForCompletionCount(1);
     REQUIRE(staleCompletion.fileName == fileC.native());

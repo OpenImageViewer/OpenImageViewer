@@ -27,8 +27,9 @@ namespace OIV
         int64_t colorCount;
     };
     // Each payload carries its own type. There is no independent numeric tag that can disagree with the data.
-    using CompletionPayload = std::variant<FileIndexResidencyReadyData, CandidateResidencyReadyData, CountColorsData,
-                                           FileAssociationNotice, IFileWatcher::FileChangedEventArgs>;
+    using CompletionPayload =
+        std::variant<FileIndexResidencyReadyData, CandidateResidencyReadyData, CountColorsData, FileAssociationNotice,
+                     IFileWatcher::FileChangedEventArgs, ImageResidencyChanged>;
     struct ViewerCompletion
     {
         CompletionPayload data;

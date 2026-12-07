@@ -4,6 +4,7 @@
 #include <Image.h>
 #include <ImageItem.h>
 #include <OIVAppCore/BrowseResidencyController.h>
+#include <OIVAppCore/ImageState.h>
 #include <OIVAppCore/ImageResidencyCache.h>
 #include <OIVAppCore/Task.h>
 
@@ -11,19 +12,38 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <latch>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
 
 namespace
 {
-    IMCodec::ImageSharedPtr CreateTestImage()
+    IMCodec::ImageSharedPtr CreateTestImage(uint32_t width = 1, uint32_t height = 1)
     {
-        auto imageItem      = std::make_shared<IMCodec::ImageItem>();
-        imageItem->itemType = IMCodec::ImageItemType::Image;
+        auto imageItem        = std::make_shared<IMCodec::ImageItem>();
+        imageItem->itemType   = IMCodec::ImageItemType::Image;
+        imageItem->descriptor = {.width                   = width,
+                                 .height                  = height,
+                                 .rowPitchInBytes         = width * 4,
+                                 .texelFormatDecompressed = IMCodec::TexelFormat::I_B8_G8_R8_A8,
+                                 .texelFormatStorage      = IMCodec::TexelFormat::I_B8_G8_R8_A8};
+        imageItem->data.Allocate(size_t(width) * height * 4);
+        for (size_t i = 0; i < imageItem->data.size(); i += 4)
+        {
+            imageItem->data.data()[i]     = std::byte{32};
+            imageItem->data.data()[i + 1] = std::byte{64};
+            imageItem->data.data()[i + 2] = std::byte{128};
+            imageItem->data.data()[i + 3] = std::byte{255};
+        }
+        imageItem->colorInfo.encoding         = IMCodec::ImageItem::ColorInfo::Encoding::SRGB;
+        imageItem->colorInfo.transferFunction = IMCodec::ImageItem::ColorInfo::TransferFunction::SRGB;
+        imageItem->colorInfo.alphaMode        = IMCodec::ImageItem::ColorInfo::AlphaMode::Opaque;
         return std::make_shared<IMCodec::Image>(imageItem, IMCodec::ImageItemType::Unknown);
     }
 
@@ -302,6 +322,59 @@ TEST_CASE("PriorityTaskExecutor preserves submission order for equal priorities"
     REQUIRE(processedOrder == std::vector<int>{1, 2});
 }
 
+TEST_CASE("PriorityTaskExecutor reprioritizes queued work", "[TaskExecutor]")
+{
+    std::latch started(1), release(1);
+    std::mutex mutex;
+    std::vector<int> order;
+    PriorityTaskExecutor<int, int> executor(1,
+                                            [&](int value)
+                                            {
+                                                if (value == 1)
+                                                {
+                                                    started.count_down();
+                                                    release.wait();
+                                                }
+                                                std::lock_guard lock(mutex);
+                                                order.push_back(value);
+                                                return value;
+                                            });
+    auto running = executor.Submit(1, 0);
+    started.wait();
+    auto reprioritized = executor.Submit(2, -1);
+    auto queued        = executor.Submit(3, 0);
+    CHECK(executor.Reprioritize(reprioritized, 5));
+    release.count_down();
+    CHECK(running.get() == 1);
+    CHECK(reprioritized.get() == 2);
+    CHECK(queued.get() == 3);
+    CHECK(order == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("PriorityTaskExecutor cancels a queued task by its handle", "[TaskExecutor]")
+{
+    std::latch started(1), release(1);
+    PriorityTaskExecutor<int, int> executor(1,
+                                            [&](int value)
+                                            {
+                                                if (value == 1)
+                                                {
+                                                    started.count_down();
+                                                    release.wait();
+                                                }
+                                                return value;
+                                            });
+    auto running = executor.Submit(1, 0);
+    started.wait();
+    auto cancelled = executor.Submit(2, 0);
+    CHECK(executor.Cancel(cancelled));
+    auto queued = executor.Submit(3, 0);
+    release.count_down();
+    CHECK(running.get() == 1);
+    CHECK_THROWS_AS(cancelled.get(), TaskError);
+    CHECK(queued.get() == 3);
+}
+
 TEST_CASE("Explicit executor shutdown cancels queued work and joins running work", "[TaskExecutor][wlx]")
 {
     std::latch started(1), release(1);
@@ -372,6 +445,251 @@ TEST_CASE("ImageResidencyCache coalesces in-flight requests and caches successfu
     REQUIRE_NOTHROW(cachedImage = cachedTask.get());
     REQUIRE(cachedImage == expectedImage);
     REQUIRE(processorPtr->GetCallCount() == 1);
+}
+
+TEST_CASE("Thumbnail residency derives from a pending full-size read-ahead without a second decode", "[Residency]")
+{
+    auto expectedImage = CreateTestImage();
+    auto processor     = std::make_unique<FakeResidencyProcessor>(expectedImage, true);
+    auto* processorPtr = processor.get();
+    OIV::ImageResidencyCache residency(std::move(processor), 1);
+    std::vector<OIV::ImageResidencyChanged> changes;
+    auto subscription = residency.GetResidencyChangedEvent().Subscribe([&](const OIV::ImageResidencyChanged& change)
+                                                                       { changes.push_back(change); });
+
+    auto fullTask = residency.requestResidencyAsync(LLUTILS_TEXT("shared.jpg"),
+                                                    OIV::ImageResidencyCacheItemType::FullSize);
+    processorPtr->WaitUntilStarted();
+    auto thumbnailTask = residency.requestResidencyAsync(LLUTILS_TEXT("shared.jpg"),
+                                                         OIV::ImageResidencyCacheItemType::Thumbnail);
+    CHECK(processorPtr->GetCallCount() == 1);
+    processorPtr->Release();
+
+    CHECK(fullTask.get() == expectedImage);
+    const auto thumbnail = thumbnailTask.get();
+    REQUIRE(thumbnail);
+    CHECK(thumbnail->GetWidth() == 1);
+    CHECK(thumbnail->GetHeight() == 1);
+    CHECK(residency.getResidencyState(LLUTILS_TEXT("shared.jpg"), OIV::ImageResidencyCacheItemType::FullSize) ==
+          OIV::ResidencyState::Resident);
+    CHECK(residency.getResidencyState(LLUTILS_TEXT("shared.jpg"), OIV::ImageResidencyCacheItemType::Thumbnail) ==
+          OIV::ResidencyState::Resident);
+    CHECK(processorPtr->GetCallCount() == 1);
+    REQUIRE(changes.size() == 2);
+    CHECK(std::get<1>(changes[0].key) == OIV::ImageResidencyCacheItemType::FullSize);
+    CHECK(std::get<1>(changes[1].key) == OIV::ImageResidencyCacheItemType::Thumbnail);
+    CHECK(changes[1].value == thumbnail);
+}
+
+TEST_CASE("Throwing thumbnail residency listeners do not strand deferred tickets", "[Residency]")
+{
+    auto expectedImage = CreateTestImage();
+    auto processor     = std::make_unique<FakeResidencyProcessor>(expectedImage, true);
+    auto* processorPtr = processor.get();
+    OIV::ImageResidencyCache residency(std::move(processor), 1);
+    std::mutex notificationMutex;
+    std::condition_variable notificationCv;
+    bool thumbnailNotified = false;
+    auto subscription      = residency.GetResidencyChangedEvent().Subscribe(
+        [&](const OIV::ImageResidencyChanged& change)
+        {
+            if (std::get<1>(change.key) == OIV::ImageResidencyCacheItemType::Thumbnail)
+            {
+                {
+                    std::lock_guard lock(notificationMutex);
+                    thumbnailNotified = true;
+                }
+                notificationCv.notify_one();
+                throw std::runtime_error("simulated listener failure");
+            }
+        });
+
+    auto fullTask = residency.requestResidencyAsync(LLUTILS_TEXT("throwing-listener.jpg"),
+                                                    OIV::ImageResidencyCacheItemType::FullSize);
+    processorPtr->WaitUntilStarted();
+    auto thumbnailTask = residency.requestResidencyAsync(LLUTILS_TEXT("throwing-listener.jpg"),
+                                                         OIV::ImageResidencyCacheItemType::Thumbnail);
+    processorPtr->Release();
+
+    CHECK(fullTask.get() == expectedImage);
+    {
+        std::unique_lock lock(notificationMutex);
+        REQUIRE(notificationCv.wait_for(lock, std::chrono::seconds(1), [&] { return thumbnailNotified; }));
+    }
+    CHECK(thumbnailTask.await_ready());
+    CHECK(thumbnailTask.get());
+    CHECK(residency.getResidencyState(LLUTILS_TEXT("throwing-listener.jpg"),
+                                      OIV::ImageResidencyCacheItemType::Thumbnail) == OIV::ResidencyState::Resident);
+}
+
+TEST_CASE("Thumbnail residency scales an already resident full-size image", "[Residency]")
+{
+    auto expectedImage = CreateTestImage(256, 192);
+    auto processor     = std::make_unique<FakeResidencyProcessor>(expectedImage);
+    auto* processorPtr = processor.get();
+    OIV::ImageResidencyCache residency(std::move(processor), 1);
+    const auto full =
+        residency.requestResidencyAsync(LLUTILS_TEXT("large.png"), OIV::ImageResidencyCacheItemType::FullSize).get();
+    const auto thumbnail =
+        residency.requestResidencyAsync(LLUTILS_TEXT("large.png"), OIV::ImageResidencyCacheItemType::Thumbnail).get();
+    REQUIRE(full == expectedImage);
+    REQUIRE(thumbnail);
+    CHECK(thumbnail->GetWidth() == 128);
+    CHECK(thumbnail->GetHeight() == 96);
+    CHECK(
+        residency.requestResidencyAsync(LLUTILS_TEXT("large.png"), OIV::ImageResidencyCacheItemType::FullSize).get() ==
+        expectedImage);
+    CHECK(processorPtr->GetCallCount() == 1);
+}
+
+TEST_CASE("Cancelling pending thumbnail work preserves completed residency", "[Residency]")
+{
+    auto image         = CreateTestImage(256, 192);
+    auto processor     = std::make_unique<FakeResidencyProcessor>(image);
+    auto* processorPtr = processor.get();
+    OIV::ImageResidencyCache residency(std::move(processor), 1);
+    const auto thumbnail =
+        residency.requestResidencyAsync(LLUTILS_TEXT("retained.png"), OIV::ImageResidencyCacheItemType::Thumbnail).get();
+    REQUIRE(thumbnail);
+
+    residency.cancelPendingResidency(LLUTILS_TEXT("retained.png"), OIV::ImageResidencyCacheItemType::Thumbnail);
+
+    CHECK(residency.getResidencyState(LLUTILS_TEXT("retained.png"), OIV::ImageResidencyCacheItemType::Thumbnail) ==
+          OIV::ResidencyState::Resident);
+    CHECK(residency.requestResidencyAsync(LLUTILS_TEXT("retained.png"), OIV::ImageResidencyCacheItemType::Thumbnail)
+              .get() == thumbnail);
+    CHECK(processorPtr->GetCallCount() == 1);
+}
+
+#ifdef OIV_TEST_TRANSFER_ENCODERS
+TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][ThumbnailCache]")
+{
+    const auto root      = std::filesystem::temp_directory_path() /
+                           ("oiv-thumbnail-cache-" +
+                            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto inputFile = root / "source.png";
+    const auto cacheDir  = root / "Thumbnails";
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } cleanup{root};
+
+    IMCodec::ImageLoader loader;
+    const auto writeSource = [&](IMCodec::ImageSharedPtr image)
+    {
+        OIV::ImageState state;
+        state.SetSelectedSource(std::move(image));
+        state.Refresh(OIV::ImageProcessingStage::RenderFormat);
+        LLUtils::Buffer encoded;
+        REQUIRE(loader.Encode(state.GetRetainedImage(OIV::ImageProcessingStage::RenderFormat), LLUTILS_TEXT("png"),
+                              encoded) == IMCodec::ImageResult::Success);
+        std::filesystem::create_directories(root);
+        std::ofstream output(inputFile, std::ios::binary | std::ios::trunc);
+        REQUIRE(output);
+        output.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
+        REQUIRE(output.good());
+    };
+
+    std::vector<std::byte> expectedThumbnail;
+    writeSource(CreateTestImage(256, 192));
+    {
+        OIV::ImageResidencyCache residency(cacheDir);
+        const auto thumbnail =
+            residency.requestResidencyAsync(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail).get();
+        REQUIRE(thumbnail);
+        expectedThumbnail.assign(thumbnail->GetBuffer(), thumbnail->GetBuffer() + thumbnail->GetSizeInMemory());
+    }
+    CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
+
+    writeSource(CreateTestImage(128, 96));
+    {
+        OIV::ImageResidencyCache residency(cacheDir);
+        const auto thumbnail =
+            residency.requestResidencyAsync(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail).get();
+        REQUIRE(thumbnail);
+        CHECK(thumbnail->GetWidth() == 128);
+        CHECK(thumbnail->GetHeight() == 96);
+    }
+    CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 3);
+
+    {
+        OIV::ImageResidencyCache residency(cacheDir);
+        residency.SetThumbnailMaxWidth(64);
+        const auto thumbnail =
+            residency.requestResidencyAsync(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail).get();
+        REQUIRE(thumbnail);
+        CHECK(thumbnail->GetWidth() == 64);
+        CHECK(thumbnail->GetHeight() == 48);
+    }
+    CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
+    {
+        std::ifstream metadata(cacheDir / "metadata.txt");
+        std::string contents((std::istreambuf_iterator<char>(metadata)), std::istreambuf_iterator<char>());
+        CHECK(contents == "OIV-THUMBNAILS-1 64 48\n");
+    }
+
+    {
+        OIV::ImageResidencyCache residency(cacheDir);
+        const auto thumbnail =
+            residency.requestResidencyAsync(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail).get();
+        REQUIRE(thumbnail);
+        CHECK(thumbnail->GetWidth() == 128);
+        CHECK(thumbnail->GetHeight() == 96);
+        CHECK(std::equal(expectedThumbnail.begin(), expectedThumbnail.end(), thumbnail->GetBuffer(),
+                         thumbnail->GetBuffer() + thumbnail->GetSizeInMemory()));
+    }
+    CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
+}
+#endif
+
+TEST_CASE("ImageResidencyCache publishes completed residency changes", "[Residency]")
+{
+    auto image = CreateTestImage();
+    OIV::ImageResidencyCache residency(std::make_unique<FakeResidencyProcessor>(image), 1);
+    std::vector<OIV::ImageResidencyChanged> changes;
+    auto subscription = residency.GetResidencyChangedEvent().Subscribe([&](const OIV::ImageResidencyChanged& change)
+                                                                       { changes.push_back(change); });
+
+    REQUIRE(
+        residency.requestResidencyAsync(LLUTILS_TEXT("events.jpg"), OIV::ImageResidencyCacheItemType::FullSize).get() ==
+        image);
+    REQUIRE(
+        residency.requestResidencyAsync(LLUTILS_TEXT("events.jpg"), OIV::ImageResidencyCacheItemType::Thumbnail).get());
+
+    REQUIRE(changes.size() == 2);
+    CHECK(std::get<1>(changes[0].key) == OIV::ImageResidencyCacheItemType::FullSize);
+    CHECK(changes[0].state == OIV::ResidencyState::Resident);
+    CHECK(changes[0].value == nullptr);
+    CHECK(std::get<1>(changes[1].key) == OIV::ImageResidencyCacheItemType::Thumbnail);
+    CHECK(changes[1].state == OIV::ResidencyState::Resident);
+    CHECK(changes[1].value != nullptr);
+}
+
+TEST_CASE("Removed deferred thumbnail requests skip resampling when full-size loading completes", "[Residency]")
+{
+    auto expectedImage = CreateTestImage();
+    auto processor     = std::make_unique<FakeResidencyProcessor>(expectedImage, true);
+    auto* processorPtr = processor.get();
+    OIV::ImageResidencyCache residency(std::move(processor), 1);
+
+    auto fullTask = residency.requestResidencyAsync(LLUTILS_TEXT("removed.jpg"),
+                                                    OIV::ImageResidencyCacheItemType::FullSize);
+    processorPtr->WaitUntilStarted();
+    auto thumbnailTask = residency.requestResidencyAsync(LLUTILS_TEXT("removed.jpg"),
+                                                         OIV::ImageResidencyCacheItemType::Thumbnail);
+    residency.removeResidency(LLUTILS_TEXT("removed.jpg"), OIV::ImageResidencyCacheItemType::Thumbnail);
+    processorPtr->Release();
+
+    CHECK(fullTask.get() == expectedImage);
+    CHECK_FALSE(thumbnailTask.get());
+    CHECK(residency.getResidencyState(LLUTILS_TEXT("removed.jpg"), OIV::ImageResidencyCacheItemType::Thumbnail) ==
+          OIV::ResidencyState::NotResident);
+    CHECK(processorPtr->GetCallCount() == 1);
 }
 
 TEST_CASE("ImageResidencyCache retries after a failed request", "[Residency]")

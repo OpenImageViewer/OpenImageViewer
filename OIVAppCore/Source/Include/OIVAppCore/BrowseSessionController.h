@@ -62,6 +62,7 @@ namespace OIV
                                            bool refreshResidency = true);
         void InvalidateCurrent();
         bool JumpFiles(FolderFileList::index_type step);
+        bool NavigateToIndex(FolderFileList::index_type index);
         // Called after a successful deletion or a current-file removal notification.
         // Removes the entry and requests its successor, or its predecessor at the end of the list.
         bool RequestRemovedFileReplacement(const LLUtils::native_string_type& fileName);

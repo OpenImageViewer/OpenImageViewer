@@ -49,7 +49,8 @@ namespace OIV
 
         using PostTask = std::function<bool(std::move_only_function<void()>)>;
         // Production sessions own their producers. PostTask enqueues on the UI thread and never runs inline.
-        ViewerSession(std::unique_ptr<IFileWatcher> watcher, PostTask post);
+        ViewerSession(std::unique_ptr<IFileWatcher> watcher, PostTask post,
+                      std::filesystem::path thumbnailCacheDirectory = {});
         // Injected services outlive the session and are stopped during its teardown. With no scheduler,
         // presenters may drain typed completions explicitly.
         ViewerSession(IFileWatcher* watcher = nullptr, ImageResidencyCache* residency = nullptr, PostTask post = {});
@@ -115,6 +116,7 @@ namespace OIV
         IFileWatcher::FolderID fConfigurationFolderID{};
         IFileWatcher* fFileWatcher{};
         ImageResidencyCache* fImageResidencyCache{};
+        ImageResidencyCache::ResidencyChangedEvent::Subscription fResidencyChangedSubscription;
         PostTask fPostTask;
         struct Lifetime
         {

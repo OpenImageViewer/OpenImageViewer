@@ -15,11 +15,12 @@ namespace OIV
     {
     }
 
-    ViewerSession::ViewerSession(std::unique_ptr<IFileWatcher> watcher, PostTask post)
+    ViewerSession::ViewerSession(std::unique_ptr<IFileWatcher> watcher, PostTask post,
+                                 std::filesystem::path thumbnailCacheDirectory)
         : ViewerSession(watcher.get(), nullptr, std::move(post))
     {
         fOwnedWatcher = std::move(watcher);
-        fOwnedResidency.emplace();
+        fOwnedResidency.emplace(std::move(thumbnailCacheDirectory));
         fImageResidencyCache = &*fOwnedResidency;
     }
 
@@ -138,6 +139,8 @@ namespace OIV
         if (fFileWatcher)
             fFileWatchSubscription = fFileWatcher->GetFileChangedEvent().Subscribe([this](const auto& event)
                                                                                    { QueueCompletion(event); });
+        fResidencyChangedSubscription = fImageResidencyCache->GetResidencyChangedEvent().Subscribe(
+            [this](const ImageResidencyChanged& event) { QueueCompletion(event); });
         fBrowseSessionController = std::make_unique<BrowseSessionController>(
             fFileWatcher, &fFileSorter, fKnownFileTypesSet, fKnownFileTypes, *fImageResidencyCache,
             [this](const auto& file, auto pixels)
