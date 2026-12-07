@@ -167,6 +167,21 @@ namespace OIV
                                          requestedIndex, direction, false);
     }
 
+    bool BrowseSessionController::NavigateToIndex(FolderFileList::index_type index)
+    {
+        if (fFolderFileList == nullptr || !fFolderFileList->IsIndexValid(index))
+            return false;
+
+        // Keep a stable ordered snapshot for asynchronous fallback if the selected file fails to load.
+        // The thumbnail already knows its row index, so don't scan the copied paths to rediscover it.
+        auto snapshot        = fFolderFileList->CreateSnapshot();
+        if (index == snapshot.currentIndex && HasCommittedFolderRepresentation())
+            return true;
+
+        const int direction = index >= snapshot.currentIndex ? 1 : -1;
+        return StartPendingBrowseRequest(snapshot.folderPath, std::move(snapshot.files), index, direction, false);
+    }
+
     bool BrowseSessionController::RequestRemovedFileReplacement(const LLUtils::native_string_type& fileName)
     {
         auto files         = fFolderFileList->CreateSnapshot().files;

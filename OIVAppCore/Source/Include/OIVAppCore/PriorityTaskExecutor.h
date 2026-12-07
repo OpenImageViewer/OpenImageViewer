@@ -11,14 +11,12 @@
 
 #include "Task.h"
 #include <LLUtils/Thread.h>
-#include <OIVAppCore/ThreadSafeUniqueIdProvider.h>
 
 template <typename Request, typename Response>
 class PriorityTaskExecutor
 {
   public:
 
-    using TaskId    = uint64_t;
     using ProcessFn = std::function<Response(const Request&)>;
     using TaskType  = Task<Response>;
 
@@ -44,16 +42,16 @@ class PriorityTaskExecutor
             fStopping = true;
 
             cancelledItems.swap(fQueue);
-            fLookup.clear();
+            fTaskLookup.clear();
         }
 
-        // Retain queued requests until workers join, copying only the shared task handle for cancellation.
+        // Canceled requests are no longer visible to workers; keep only their task states through notification.
         for (const auto& item : cancelledItems)
         {
             auto task = item.Result;
             task.SetError(TaskError::ExecutorStopped);
-            fIdProvider.Release(item.Id);
         }
+        cancelledItems.clear();
 
         fCv.notify_all();
 
@@ -73,26 +71,42 @@ class PriorityTaskExecutor
                 return task;
             }
 
-            TaskId id   = fIdProvider.Acquire();
-            auto it     = fQueue.emplace(QueueItem{priority, fSequence++, id, std::move(request), task});
-            fLookup[id] = it;
+            auto it                        = fQueue.emplace(QueueItem{priority, fSequence++, std::move(request), task});
+            fTaskLookup[task.fState.get()] = it;
         }
 
         fCv.notify_one();
         return task;
     }
 
-    bool Cancel(TaskId id)
+    bool Reprioritize(const TaskType& task, int priority)
     {
         std::lock_guard lock(fMutex);
-        auto it = fLookup.find(id);
-        if (it == fLookup.end())
+        const auto found = fTaskLookup.find(task.fState.get());
+        if (found == fTaskLookup.end())
             return false;
+        if (found->second->Priority == priority)
+            return true;
+        auto node             = fQueue.extract(found->second);
+        node.value().Priority = priority;
+        const auto updated    = fQueue.insert(std::move(node));
+        found->second         = updated;
+        // The task was already queued, so a worker is either processing or has been notified by Submit.
+        return true;
+    }
 
-        it->second->Result.SetError(TaskError::Cancelled);
-        fQueue.erase(it->second);
-        fLookup.erase(it);
-        fIdProvider.Release(id);
+    bool Cancel(const TaskType& task)
+    {
+        {
+            std::lock_guard lock(fMutex);
+            const auto found = fTaskLookup.find(task.fState.get());
+            if (found == fTaskLookup.end())
+                return false;
+            fQueue.erase(found->second);
+            fTaskLookup.erase(found);
+        }
+        auto cancelledTask = task;
+        cancelledTask.SetError(TaskError::Cancelled);
         return true;
     }
 
@@ -102,7 +116,6 @@ class PriorityTaskExecutor
     {
         int Priority;
         uint64_t Sequence;
-        TaskId Id;
         Request Req;
         TaskType Result;
     };
@@ -132,7 +145,7 @@ class PriorityTaskExecutor
 
                 auto it = fQueue.begin();
                 item    = std::move(*it);
-                fLookup.erase(item.Id);
+                fTaskLookup.erase(item.Result.fState.get());
                 fQueue.erase(it);
             }
 
@@ -145,17 +158,14 @@ class PriorityTaskExecutor
             {
                 item.Result.SetError(TaskError::ExecutorStopped);
             }
-
-            fIdProvider.Release(item.Id);
         }
     }
 
   private:
 
     std::multiset<QueueItem, Compare> fQueue;
-    std::unordered_map<TaskId, decltype(fQueue.begin())> fLookup;
+    std::unordered_map<const typename TaskType::State*, decltype(fQueue.begin())> fTaskLookup;
 
-    ThreadSafeUniqueIdProvider<TaskId> fIdProvider;
     uint64_t fSequence = 0;
 
     std::vector<std::thread> fWorkers;

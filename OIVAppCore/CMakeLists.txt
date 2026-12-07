@@ -25,6 +25,7 @@ target_include_directories(${TargetName} PRIVATE ./Source/Src)
 target_include_directories(${TargetName} PUBLIC ${ExternalFolder}/ImageCodec/ImageCodec/Include)
 target_include_directories(${TargetName} PUBLIC ${ExternalFolder}/ImageCodec/ImageUtil/Include)
 target_include_directories(${TargetName} PRIVATE ${ExternalFolder}/ExoticNumbers/include)
+target_include_directories(${TargetName} PRIVATE ${ExternalFolder}/xxHash)
 target_include_directories(${TargetName} PRIVATE ${ExternalFolder}/json/single_include)
 target_compile_definitions(${TargetName} PRIVATE
     OIV_BUILD_RENDERER_D3D11=$<BOOL:${OIV_BUILD_RENDERER_D3D11}>

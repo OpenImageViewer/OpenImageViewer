@@ -4,12 +4,17 @@
 #include <LLUtils/EnumClassBitwise.h>
 #include <LLUtils/StringDefs.h>
 #include <LLUtils/Logging/OperationContext.h>
+#include <LLUtils/Event.h>
 #include <IImagePlugin.h>
 #include <ImageLoader.h>
 #include <cstdint>
+#include <atomic>
+#include <filesystem>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 #include <tuple>
 #include <OIVAppCore/PriorityTaskExecutor.h>
@@ -48,29 +53,62 @@ namespace OIV
     using TaskExecutorType = PriorityTaskExecutor<ImageResidencyCacheTaskRequest, ImageResidencyCacheValue>;
     using TicketID         = TaskExecutorType::TaskType;
 
+    struct ImageResidencyChanged
+    {
+        ImageResidencyCacheKey key;
+        ResidencyState state;
+        ImageResidencyCacheValue value;
+    };
+
     class ImageResidencyCacheProcessor : public RequestProcessorType
     {
       public:
 
+        explicit ImageResidencyCacheProcessor(std::filesystem::path thumbnailCacheDirectory = {});
         bool ProcessResidencyRequest(const ImageResidencyCacheKey& key, ImageResidencyCacheValue& outValue) override;
 
       private:
 
+        friend class ImageResidencyCache;
+        bool ProcessThumbnailRequest(const LLUtils::native_string_type& filePath, ImageResidencyCacheValue sourceImage,
+                                     ImageResidencyCacheValue& outValue);
+        bool PrepareThumbnailCache(uint32_t width, uint32_t height);
+        void SetThumbnailDiskCacheEnabled(bool enabled);
+        void SetThumbnailMaxWidth(uint32_t width);
+
         IMCodec::ImageLoader fImageLoader;
+        std::filesystem::path fThumbnailCacheDirectory;
+        LLUtils::native_string_type fThumbnailCacheDirectoryPrefix;
+        std::atomic_bool fThumbnailDiskCacheEnabled = true;
+        std::atomic_uint32_t fThumbnailMaxWidth = 128;
+        mutable std::shared_mutex fThumbnailCacheMetadataMutex;
+        mutable std::shared_mutex fThumbnailCacheImagesMutex;
+        std::map<std::pair<uint64_t, uint32_t>, std::weak_ptr<IMCodec::Image>> fThumbnailCacheImages;
+        std::map<std::pair<uint64_t, uint32_t>, std::shared_future<ImageResidencyCacheValue>> fThumbnailGenerations;
+        uint32_t fThumbnailCacheMetadataWidth{}, fThumbnailCacheMetadataHeight{};
     };
 
     class ImageResidencyCache
     {
       public:
 
+        // Raised after releasing the cache lock, on the thread that changed residency. Thumbnail completions include
+        // their small image; full-size notifications carry no extra image reference.
+        using ResidencyChangedEvent = LLUtils::Event<void(const ImageResidencyChanged&), true>;
+
         ImageResidencyCache();
+        explicit ImageResidencyCache(std::filesystem::path thumbnailCacheDirectory, size_t threadCount = 0);
         void Stop() { fTaskExecutor.Stop(); }
         explicit ImageResidencyCache(std::unique_ptr<RequestProcessorType> processor, size_t threadCount = 0);
         TicketID requestResidencyAsync(const LLUtils::native_string_type& filePath,
-                                       ImageResidencyCacheItemType itemType);
+                                       ImageResidencyCacheItemType itemType, int priority = 0);
+        void cancelPendingResidency(const LLUtils::native_string_type& filePath, ImageResidencyCacheItemType itemType);
         void removeResidency(const LLUtils::native_string_type& filePath, ImageResidencyCacheItemType itemType);
         ResidencyState getResidencyState(const LLUtils::native_string_type& filePath,
                                          ImageResidencyCacheItemType itemType) const;
+        ResidencyChangedEvent& GetResidencyChangedEvent() { return fResidencyChangedEvent; }
+        void SetThumbnailDiskCacheEnabled(bool enabled);
+        void SetThumbnailMaxWidth(uint32_t width);
 
       private:
 
@@ -82,14 +120,19 @@ namespace OIV
         };
 
         static size_t GetWorkerCount(size_t threadCount);
-        TicketID SubmitTask(const ImageResidencyCacheKey& key, std::uint64_t version);
+        TicketID SubmitTask(const ImageResidencyCacheKey& key, std::uint64_t version, int priority);
         ImageResidencyCacheValue ProcessTask(const ImageResidencyCacheTaskRequest& request);
+        void ClearResidency(const ImageResidencyCacheKey& key, bool pendingOnly);
+        void PublishResidencyChanged(const ImageResidencyCacheKey& key, ResidencyState state,
+                                     ImageResidencyCacheValue value = {}) noexcept;
 
         std::unique_ptr<RequestProcessorType> fResidencyProcessor;
+        ImageResidencyCacheProcessor* fDefaultProcessor = nullptr;
         ResidentCacheType fResidentCache;
         std::map<ImageResidencyCacheKey, PendingTask> fPendingTasks;
         std::uint64_t fNextRequestVersion = 0;
         mutable std::mutex fMutex;
+        ResidencyChangedEvent fResidencyChangedEvent;
         TaskExecutorType fTaskExecutor;
     };
 

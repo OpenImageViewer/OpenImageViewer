@@ -2,6 +2,7 @@
 
 #include <condition_variable>
 #include <coroutine>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -17,6 +18,9 @@ enum class TaskError
 template <typename T>
 class Task
 {
+    template <typename, typename>
+    friend class PriorityTaskExecutor;
+
   public:
 
     struct State
@@ -28,6 +32,7 @@ class Task
         std::optional<T> fValue;
         TaskError fError = TaskError::None;
         std::vector<std::coroutine_handle<>> fContinuations;
+        std::vector<std::function<void()>> fCallbacks;
     };
 
     struct promise_type
@@ -112,6 +117,22 @@ class Task
         return fState->fValue.value_or(T{});
     }
 
+    // Subscribe without blocking. Returns false when completion had already been published; the caller should read it.
+    bool OnReady(std::function<void()> callback)
+    {
+        if (!fState)
+            return false;
+        {
+            std::lock_guard lock(fState->fMutex);
+            if (!fState->fReady)
+            {
+                fState->fCallbacks.push_back(std::move(callback));
+                return true;
+            }
+        }
+        return false;
+    }
+
     void SetValue(T value) { CompleteWithValue(fState, std::move(value)); }
 
     void SetError(TaskError err) { CompleteWithError(fState, err); }
@@ -153,14 +174,17 @@ class Task
     static void FinishCoroutine(const std::shared_ptr<State>& state) noexcept
     {
         std::vector<std::coroutine_handle<>> continuations;
+        std::vector<std::function<void()>> callbacks;
         {
             std::lock_guard lock(state->fMutex);
             state->fReady = true;
             continuations = std::move(state->fContinuations);
+            callbacks = std::move(state->fCallbacks);
         }
 
         state->fCv.notify_all();
         ResumeContinuations(continuations);
+        RunCallbacks(callbacks);
     }
 
     static void CompleteWithValue(const std::shared_ptr<State>& state, T value)
@@ -169,6 +193,7 @@ class Task
             return;
 
         std::vector<std::coroutine_handle<>> continuations;
+        std::vector<std::function<void()>> callbacks;
         {
             std::lock_guard lock(state->fMutex);
             if (state->fReady)
@@ -178,10 +203,12 @@ class Task
             state->fError = TaskError::None;
             state->fReady = true;
             continuations = std::move(state->fContinuations);
+            callbacks = std::move(state->fCallbacks);
         }
 
         state->fCv.notify_all();
         ResumeContinuations(continuations);
+        RunCallbacks(callbacks);
     }
 
     static void CompleteWithError(const std::shared_ptr<State>& state, TaskError err)
@@ -190,6 +217,7 @@ class Task
             return;
 
         std::vector<std::coroutine_handle<>> continuations;
+        std::vector<std::function<void()>> callbacks;
         {
             std::lock_guard lock(state->fMutex);
             if (state->fReady)
@@ -198,10 +226,12 @@ class Task
             state->fError = err;
             state->fReady = true;
             continuations = std::move(state->fContinuations);
+            callbacks = std::move(state->fCallbacks);
         }
 
         state->fCv.notify_all();
         ResumeContinuations(continuations);
+        RunCallbacks(callbacks);
     }
 
     static void ResumeContinuations(const std::vector<std::coroutine_handle<>>& continuations)
@@ -211,6 +241,18 @@ class Task
             if (continuation)
                 continuation.resume();
         }
+    }
+
+    static void RunCallbacks(const std::vector<std::function<void()>>& callbacks) noexcept
+    {
+        for (const auto& callback : callbacks)
+            try
+            {
+                callback();
+            }
+            catch (...)
+            {
+            }
     }
 
   private:
