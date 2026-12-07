@@ -96,7 +96,9 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
     CHECK(canvasTop() > 0);
     RECT client{};
     REQUIRE(GetClientRect(main, &client));
-    POINT maximizeButton{client.right - 48, 16};
+    const auto dpi = LWS::Win32::GetDpi(window.GetWindow());
+    REQUIRE(dpi);
+    POINT maximizeButton{client.right - MulDiv(48, *dpi, 96), MulDiv(16, *dpi, 96)};
     REQUIRE(ClientToScreen(main, &maximizeButton));
     const LPARAM maximizePosition = MAKELPARAM(maximizeButton.x, maximizeButton.y);
     CHECK(SendMessageW(main, WM_NCHITTEST, 0, maximizePosition) == HTMAXBUTTON);
