@@ -262,10 +262,10 @@ namespace OIV
                     window, {.position = fWindowPlacement.position, .clientSize = fWindowPlacement.clientSize},
                     fWindowPositionScale);
                 if (owner && !IsWindowAtLeastHalfVisibleOnWorkArea(window))
-                    std::ignore = PlaceWindowNear(window, *owner);
+                    std::ignore = LWS::PlaceWindowNear(window, *owner);
             }
             else if (owner)
-                std::ignore = PlaceWindowNear(window, *owner);
+                std::ignore = LWS::PlaceWindowNear(window, *owner);
         }
         return {};
     }

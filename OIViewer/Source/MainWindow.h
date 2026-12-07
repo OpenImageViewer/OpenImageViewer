@@ -154,6 +154,7 @@ namespace OIV
         LWSUI::Event<void(float, LWSUI::EditPhase)>::Connection fThumbnailLayoutConnection;
         std::unique_ptr<NativeState> fNativeState;
         LWS::EventConnection fEventConnection;
+        LWS::EventConnection fCanvasMenuDismissConnection;
         LWS::EventConnection fThumbnailInputConnection;
     };
 }  // namespace OIV

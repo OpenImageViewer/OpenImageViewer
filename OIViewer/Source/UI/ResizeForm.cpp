@@ -1,5 +1,5 @@
 #include "ResizeForm.h"
-#include "../WindowPlacement.h"
+#include <LWS/WindowPlacement.hpp>
 #include <LWSUI/UIHost.hpp>
 #include <LWSUI/Containers.hpp>
 #include <LWSUI/Primitives.hpp>
@@ -524,7 +524,7 @@ namespace OIV
         }
         // Finish sizing and monitor placement before exposing the first frame.
         if (owner)
-            std::ignore = PlaceWindowNear(*fDialogWindow, *owner, WindowPlacementHint::CenterInOwner);
+            std::ignore = LWS::PlaceWindowNear(*fDialogWindow, *owner, LWS::WindowPlacementHint::CenterInOwner);
         std::ignore = fDialogWindow->SetVisible(true);
         fUIHost->Update();
         fUIHost->SetRedrawOnResize(true);
@@ -1124,8 +1124,8 @@ namespace OIV
         if (!fDialogWindow)
             return;
         const auto measured = fUIHost->Root()->Measure({float(DialogWidth), 10000});
-        const auto size     = FitWindowClientSize(*fDialogWindow,
-                                                  {DialogWidth, static_cast<int32_t>(std::ceil(measured.height))});
+        const auto size     = LWS::FitWindowClientSize(*fDialogWindow,
+                                                       {DialogWidth, static_cast<int32_t>(std::ceil(measured.height))});
         if (size == fDialogWindow->GetClientAreaMetrics().logical)
             return;
         std::ignore = fDialogWindow->RequestPlacement({.clientSize = size});

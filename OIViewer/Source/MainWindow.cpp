@@ -300,6 +300,11 @@ namespace OIV
             inset->padding           = {6, 0, 0, 0};
             bar->SetContent(std::move(inset));
             fChromeHost->SetMainMenu(std::move(bar));
+            auto menuDismissConnection = fChromeHost->RegisterMenuDismissalSurface(fCanvasWindow);
+            if (!menuDismissConnection)
+                LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState,
+                             "Unable to register canvas as a menu dismissal surface");
+            fCanvasMenuDismissConnection = std::move(*menuDismissConnection);
         }
         auto images   = std::make_unique<ImageControl>();
         fImageControl = images.get();

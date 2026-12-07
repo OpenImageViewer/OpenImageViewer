@@ -981,9 +981,9 @@ namespace OIV
                                             .clientSize = popoutConfig.clientSize},
                 fLayout.thumbnailPositionScale);
             if (!IsWindowAtLeastHalfVisibleOnWorkArea(fThumbnailPopoutWindow))
-                std::ignore = PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(),
-                                              WindowPlacementHint::NearOwner,
-                                              fThumbnailAttachmentRestorePending && fThumbnailSnapToMain ? 0 : 12);
+                std::ignore = LWS::PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(),
+                                                   LWS::WindowPlacementHint::NearOwner,
+                                                   fThumbnailAttachmentRestorePending && fThumbnailSnapToMain ? 0 : 12);
             auto events = fThumbnailPopoutWindow.Listen(
                 [this](const LWS::AnyEvent& event)
                 {
@@ -1189,8 +1189,8 @@ namespace OIV
         auto result = fThumbnailPopoutWindow.RestoreSnappingAttachment(fWindow.GetWindow());
         if (result != LWS::Result::Success || !fThumbnailPopoutWindow.GetSnappingState().attachedToLeader)
         {
-            std::ignore = PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(), WindowPlacementHint::NearOwner,
-                                          0);
+            std::ignore = LWS::PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(),
+                                               LWS::WindowPlacementHint::NearOwner, 0);
             result      = fThumbnailPopoutWindow.RestoreSnappingAttachment(fWindow.GetWindow());
         }
         if (result == LWS::Result::Success && fThumbnailPopoutWindow.GetSnappingState().attachedToLeader)
