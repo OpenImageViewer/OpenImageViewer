@@ -100,7 +100,7 @@ jobs:
     - name: Run renderer and CLI tests
       shell: pwsh
       run: |
-        & "$env:BUILD_DIR/bin/LWSTests.exe"
+        ctest --test-dir "$env:BUILD_DIR" --output-on-failure -R '^LWSTests\.'
         if ($LASTEXITCODE -ne 0) { throw "LWS tests failed" }
         & "$env:BUILD_DIR/bin/tests.exe"
         if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
