@@ -299,7 +299,7 @@ TEST_CASE("Settings window opens near the invoking viewer", "[oiviewer][settings
         REQUIRE(owner.Create({.title = L"Placement owner", .clientSize = {200, 160}, .visible = true}) ==
                 LWS::Result::Success);
         REQUIRE(owner.Center(LWS::CenterTarget::PrimaryMonitor) == LWS::Result::Success);
-        CHECK(OIV::PlaceWindowNear(owner, owner) == LWS::Result::InvalidArgument);
+        CHECK(LWS::PlaceWindowNear(owner, owner) == LWS::Result::InvalidArgument);
         OIV::SettingsController controller(platform, fixture.root, fixture.path, [](const auto&, const auto&) {});
         REQUIRE(controller.Show(&owner));
         const HWND settings = SettingsWindow();

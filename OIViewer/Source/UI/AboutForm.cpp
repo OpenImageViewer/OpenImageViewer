@@ -1,5 +1,5 @@
 #include "AboutForm.h"
-#include "WindowPlacement.h"
+#include <LWS/WindowPlacement.hpp>
 #include <Version.h>
 #include <LWSUI/Containers.hpp>
 #include <LWSUI/Primitives.hpp>
@@ -114,7 +114,7 @@ namespace OIV
                                      }
                                  });
         }
-        std::ignore       = PlaceWindowNear(fWindow, owner, WindowPlacementHint::CenterInOwner);
+        std::ignore       = LWS::PlaceWindowNear(fWindow, owner, LWS::WindowPlacementHint::CenterInOwner);
         const auto result = fWindow.SetVisible(true);
         if (result == LWS::Result::Success)
             std::ignore = fWindow.RequestActivation();

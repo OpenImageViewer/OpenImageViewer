@@ -1,5 +1,5 @@
 #include "FileAssociationPrompt.h"
-#include "WindowPlacement.h"
+#include <LWS/WindowPlacement.hpp>
 #include <LWSUI/Containers.hpp>
 #include <cmath>
 
@@ -97,7 +97,7 @@ namespace OIV
                                  });
         }
         fRespond          = std::move(respond);
-        std::ignore       = PlaceWindowNear(fWindow, owner, WindowPlacementHint::CenterInOwner);
+        std::ignore       = LWS::PlaceWindowNear(fWindow, owner, LWS::WindowPlacementHint::CenterInOwner);
         const auto result = fWindow.SetVisible(true);
         if (result == LWS::Result::Success)
         {
