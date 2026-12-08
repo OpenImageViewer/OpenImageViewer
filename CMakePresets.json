@@ -16,7 +16,7 @@
             "name": "mingw-w64-base",
             "description": "Cross-compile for Windows x64 with the Linux MinGW-w64 toolchain.",
             "hidden": true,
-            "toolchainFile": "${sourceDir}/mingw-w64-x86_64.cmake",
+            "toolchainFile": "${sourceDir}/cmake/mingw-w64-x86_64.cmake",
             "condition": {
                 "type": "equals",
                 "lhs": "${hostSystemName}",
