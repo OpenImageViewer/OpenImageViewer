@@ -1,5 +1,4 @@
-
-#Usage: cmake -DCMAKE_TOOLCHAIN_FILE=mingw-w64-x86_64.cmake
+# Usage: cmake -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
 
 set(CMAKE_SYSTEM_NAME Windows)
 

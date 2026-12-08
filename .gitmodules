@@ -34,3 +34,6 @@
 [submodule "External/LWSSettings"]
 	path = External/LWSSettings
 	url = https://github.com/OpenImageViewer/LWSSettings.git
+[submodule "cmake/CMakeSupport"]
+	path = cmake/CMakeSupport
+	url = https://github.com/OpenImageViewer/CMakeSupport.git
