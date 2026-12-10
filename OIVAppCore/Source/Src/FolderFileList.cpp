@@ -17,7 +17,7 @@ namespace OIV
 
     void FolderFileList::Sort(const string_type& currentFile)
     {
-        std::sort(fListFiles.begin(), fListFiles.end(), *fFileSorter);
+        fFileSorter->Sort(fListFiles);
         (void) SetCurrentIndexByElementName(currentFile);
     }
 
@@ -117,7 +117,7 @@ namespace OIV
             if (initialFolderFileList.empty() == false)
             {
                 fListFiles = std::move(initialFolderFileList);
-                std::sort(fListFiles.begin(), fListFiles.end(), *fFileSorter);
+                fFileSorter->Sort(fListFiles);
             }
             else
             {
@@ -164,7 +164,7 @@ namespace OIV
         if (std::filesystem::is_directory(folderPath))
         {
             LLUtils::FileSystemHelper::FindFiles(fileList, folderPath, fKnownFileTypes, false, false);
-            std::sort(fileList.begin(), fileList.end(), *fFileSorter);
+            fFileSorter->Sort(fileList);
         }
         else
         {
@@ -196,6 +196,7 @@ namespace OIV
                                               const LLUtils::native_string_type& filePath2,
                                               const string_type& currentFile)
     {
+        // Remove and rename events erase by iterator; copying the old path before erasing only adds string work.
         bool shouldUpdateIndex = false;
         switch (fileOp)
         {
@@ -222,7 +223,6 @@ namespace OIV
                 auto it = std::find(fListFiles.begin(), fListFiles.end(), filePath);
                 if (it != fListFiles.end())
                 {
-                    auto fileNameToRemove = *it;
                     fListFiles.erase(it);
                     shouldUpdateIndex = true;
                 }
@@ -233,7 +233,6 @@ namespace OIV
                 auto it = std::find(fListFiles.begin(), fListFiles.end(), filePath);
                 if (it != fListFiles.end())
                 {
-                    auto fileNameToRemove = *it;
                     fListFiles.erase(it);
                     shouldUpdateIndex = true;
                 }
