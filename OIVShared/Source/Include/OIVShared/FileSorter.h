@@ -4,10 +4,12 @@
 #include <LLUtils/Exception.h>
 #include <LLUtils/StringUtility.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <vector>
 namespace OIV
 {
     class FileSorter
@@ -76,6 +78,8 @@ namespace OIV
             bool operator()(const LLUtils::native_string_type& A, const LLUtils::native_string_type& B,
                             SortDirection direction) const
             {
+                // TODO(perf/correctness): Define unreadable-file ordering and align watcher insertion before caching
+                // dates; the current pairwise path fallback can violate a consistent ordering across three files.
                 std::error_code errorA;
                 std::error_code errorB;
                 const auto timeA = std::filesystem::last_write_time(A, errorA);
@@ -119,6 +123,49 @@ namespace OIV
         }
 
         void SetActiveSortDirection(SortDirection sortDirection) { SetSortDirection(fSortType, sortDirection); }
+
+        void Sort(LLUtils::ListString<LLUtils::native_string_type>& files) const
+        {
+            if (fSortType == SortType::Date)
+            {
+                std::sort(files.begin(), files.end(), *this);
+                return;
+            }
+
+            struct SortKey
+            {
+                size_t index;
+                LLUtils::native_string_type stem;
+                LLUtils::native_string_type extension;
+            };
+
+            std::vector<SortKey> keys;
+            keys.reserve(files.size());
+            for (size_t i = 0; i < files.size(); ++i)
+            {
+                const std::filesystem::path lowerPath{LLUtils::StringUtility::ToLower(files[i])};
+                keys.push_back({i, lowerPath.stem().native(), lowerPath.extension().native()});
+            }
+
+            const auto direction = GetActiveSortDirection();
+            // Name and extension sorts parse and lowercase paths in every comparison; cache those keys once per file.
+            std::sort(keys.begin(), keys.end(), [this, direction](const SortKey& a, const SortKey& b)
+            {
+                if (fSortType == SortType::Name)
+                    return direction == SortDirection::Ascending
+                               ? a.stem < b.stem || (a.stem == b.stem && a.extension < b.extension)
+                               : b.stem < a.stem || (b.stem == a.stem && b.extension < a.extension);
+                return direction == SortDirection::Ascending
+                           ? a.extension < b.extension || (a.extension == b.extension && a.stem < b.stem)
+                           : b.extension < a.extension || (b.extension == a.extension && b.stem < a.stem);
+            });
+
+            LLUtils::ListString<LLUtils::native_string_type> sortedFiles;
+            sortedFiles.reserve(files.size());
+            for (const auto& key : keys)
+                sortedFiles.push_back(std::move(files[key.index]));
+            files.swap(sortedFiles);
+        }
 
       private:
 

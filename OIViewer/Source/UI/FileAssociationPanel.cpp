@@ -191,6 +191,7 @@ namespace OIV
             {
                 // Refill changes grid structure; defer until selection/input dispatch has finished.
                 const auto selection = fGrids[side]->Selection();
+                // TODO(perf): Keep per-extension updates until real row counts and multi-select timings justify a batch API.
                 for (const auto& cell : selection)
                 {
                     fModel.Select(std::get<std::string>(fModels[side]->Value({cell.row, "extension"})), side == 0);

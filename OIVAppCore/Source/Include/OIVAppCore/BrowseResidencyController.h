@@ -38,6 +38,8 @@ namespace OIV
             {
             }
 
+            // TODO(perf): Unify this owning snapshot with FolderFileList::Snapshot after rename/switch failure tests
+            // prove async fallback lifetime and large-folder measurements justify changing lvalue-copy semantics.
             template <typename Snapshot>
             FolderFileListSnapshot(const Snapshot& snapshot)
                 : folderPath(snapshot.folderPath), files(snapshot.files.begin(), snapshot.files.end()),
@@ -129,8 +131,7 @@ namespace OIV
                 if (fWorkingFolder == folderPath)
                     return;
 
-                filesToEvict.assign(fTrackedFiles.begin(), fTrackedFiles.end());
-                fTrackedFiles.clear();
+                filesToEvict.assign(fDesiredFiles.begin(), fDesiredFiles.end());
                 fDesiredFiles.clear();
                 fRecentFiles.clear();
                 fCurrentSnapshot = FolderFileListSnapshot{};
@@ -160,8 +161,7 @@ namespace OIV
             std::vector<LLUtils::native_string_type> filesToEvict;
             {
                 std::lock_guard lock(fMutex);
-                filesToEvict.assign(fTrackedFiles.begin(), fTrackedFiles.end());
-                fTrackedFiles.clear();
+                filesToEvict.assign(fDesiredFiles.begin(), fDesiredFiles.end());
                 fDesiredFiles.clear();
                 fRecentFiles.clear();
                 fCurrentSnapshot = FolderFileListSnapshot{};
@@ -286,15 +286,14 @@ namespace OIV
                 }
             }
 
-            for (const auto& fileName : fTrackedFiles)
+            for (const auto& fileName : fDesiredFiles)
             {
                 if (!desiredFiles.contains(fileName))
                     update.filesToEvict.push_back(fileName);
             }
 
             update.filesToRequest = std::move(orderedFiles);
-            fTrackedFiles         = desiredFiles;
-            fDesiredFiles         = desiredFiles;
+            fDesiredFiles = std::move(desiredFiles);
             return update;
         }
 
@@ -470,7 +469,7 @@ namespace OIV
         std::vector<TicketID> fPendingTasks;
         std::mutex fMutex;
         FolderFileListSnapshot fCurrentSnapshot;
-        std::set<LLUtils::native_string_type> fTrackedFiles;
+        // This set tracks both requested residency and late-completion eligibility, avoiding a duplicate tree.
         std::set<LLUtils::native_string_type> fDesiredFiles;
         std::deque<LLUtils::native_string_type> fRecentFiles;
         LLUtils::native_string_type fWorkingFolder;

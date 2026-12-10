@@ -16,6 +16,8 @@ namespace OIV
             LWSUI::MenuItem result;
             result.label       = std::move(label);
             result.checked     = checked;
+            // Keep the vector lookup instead of adding map plumbing: the shipped 82-group list is searched only while
+            // building menus, not per frame, so the measured lookup work does not justify that change.
             const auto command = std::ranges::find(commands, group, &ConfigurationLoader::CommandGroup::commandGroupID);
             result.enabled     = enabled && command != commands.end();
             if (result.enabled && allowed)

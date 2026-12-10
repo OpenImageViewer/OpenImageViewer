@@ -5,6 +5,7 @@
 #include <xxh3.h>
 
 #include <cassert>
+#include <bitset>
 #include <climits>
 #include <cstring>
 #include <type_traits>
@@ -120,8 +121,19 @@ namespace OIV
             case 0:
                 break;
             case 8:
-                numUniqueValues = GetUniqueColors<ValueComparer<8 / CHAR_BIT>>(image, bpp);
+            {
+                // An 8-bit texel has only 256 possible values, so a fixed bitmap avoids a pixel-sized hash table.
+                std::bitset<256> values;
+                const auto* pixels = reinterpret_cast<const uint8_t*>(image->GetBuffer());
+                for (size_t y = 0; y < image->GetHeight(); ++y)
+                {
+                    const auto* row = pixels + y * image->GetRowPitchInBytes();
+                    for (size_t x = 0; x < image->GetWidth(); ++x)
+                        values.set(row[x]);
+                }
+                numUniqueValues = static_cast<int64_t>(values.count());
                 break;
+            }
             case 16:
                 numUniqueValues = GetUniqueColors<ValueComparer<16 / CHAR_BIT>>(image, bpp);
                 break;

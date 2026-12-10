@@ -172,12 +172,12 @@ namespace OIV
         if (fFolderFileList == nullptr || !fFolderFileList->IsIndexValid(index))
             return false;
 
-        // Keep a stable ordered snapshot for asynchronous fallback if the selected file fails to load.
-        // The thumbnail already knows its row index, so don't scan the copied paths to rediscover it.
-        auto snapshot        = fFolderFileList->CreateSnapshot();
-        if (index == snapshot.currentIndex && HasCommittedFolderRepresentation())
+        // A committed selection needs no asynchronous fallback; check it before copying every folder path.
+        if (index == fFolderFileList->GetCurrentIndex() && HasCommittedFolderRepresentation())
             return true;
 
+        // Keep a stable ordered snapshot for asynchronous fallback if the selected file fails to load.
+        auto snapshot        = fFolderFileList->CreateSnapshot();
         const int direction = index >= snapshot.currentIndex ? 1 : -1;
         return StartPendingBrowseRequest(snapshot.folderPath, std::move(snapshot.files), index, direction, false);
     }

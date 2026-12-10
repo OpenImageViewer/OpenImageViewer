@@ -95,7 +95,8 @@ namespace OIV
             fBitmaps[index]       = std::move(bitmap);
             fOpaqueBitmaps[index] = !fAlphaBlending && fBitmaps[index] ? GetOpaqueBitmap(fBitmaps[index])
                                                                        : LWS::BitmapSharedPtr{};
-            if (previous && std::ranges::find(fBitmaps, previous) == fBitmaps.end())
+            // The last-reference scan can only remove cache entries when the opaque cache has entries.
+            if (!fOpaqueBitmapCache.empty() && previous && std::ranges::find(fBitmaps, previous) == fBitmaps.end())
                 fOpaqueBitmapCache.erase(previous);
             Invalidate();
         }
@@ -225,11 +226,10 @@ namespace OIV
         preview.Fill(0, 0, static_cast<float>(width), static_cast<float>(height), Style().surface);
         preview.Image(image, static_cast<float>(margin), static_cast<float>(margin), static_cast<float>(image.width),
                       static_cast<float>(image.height));
-        const auto name = LLUtils::StringUtility::ConvertString<std::string>(
-            std::filesystem::path(fFiles[index]).filename().native());
+        // SetFiles already computed this UTF-8 basename for tile labels; reuse it instead of converting the path again.
         auto font = Font();
         font.size = 12;
-        preview.CenteredText(name, static_cast<float>(margin), static_cast<float>(image.height + margin),
+        preview.CenteredText(fDisplayNames[index], static_cast<float>(margin), static_cast<float>(image.height + margin),
                              static_cast<float>(width - 2 * margin), static_cast<float>(labelHeight),
                              Style().foreground, font);
         const auto buffer = preview.End();
