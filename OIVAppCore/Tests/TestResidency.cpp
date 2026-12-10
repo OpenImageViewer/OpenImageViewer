@@ -561,7 +561,7 @@ TEST_CASE("Cancelling pending thumbnail work preserves completed residency", "[R
     CHECK(processorPtr->GetCallCount() == 1);
 }
 
-#ifdef OIV_TEST_TRANSFER_ENCODERS
+#if defined(OIV_TEST_TRANSFER_ENCODERS) && defined(OIV_TEST_WEBP_ENCODER)
 TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][ThumbnailCache]")
 {
     const auto root      = std::filesystem::temp_directory_path() /
@@ -578,6 +578,15 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
             std::filesystem::remove_all(path, error);
         }
     } cleanup{root};
+
+    std::filesystem::create_directories(cacheDir);
+    std::ofstream(cacheDir / "legacy.png", std::ios::binary).put('x');
+    std::ofstream(cacheDir / "metadata.txt") << "OIV-THUMBNAILS-1 128 96\n";
+    const auto countExtension = [&](const std::filesystem::path& extension)
+    {
+        return std::count_if(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{},
+                             [&](const auto& entry) { return entry.path().extension() == extension; });
+    };
 
     IMCodec::ImageLoader loader;
     const auto writeSource = [&](IMCodec::ImageSharedPtr image)
@@ -605,6 +614,8 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
         expectedThumbnail.assign(thumbnail->GetBuffer(), thumbnail->GetBuffer() + thumbnail->GetSizeInMemory());
     }
     CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
+    CHECK(countExtension(".webp") == 1);
+    CHECK(countExtension(".png") == 0);
 
     writeSource(CreateTestImage(128, 96));
     {
@@ -616,6 +627,7 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
         CHECK(thumbnail->GetHeight() == 96);
     }
     CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 3);
+    CHECK(countExtension(".webp") == 2);
 
     {
         OIV::ImageResidencyCache residency(cacheDir);
@@ -627,10 +639,11 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
         CHECK(thumbnail->GetHeight() == 48);
     }
     CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
+    CHECK(countExtension(".webp") == 1);
     {
         std::ifstream metadata(cacheDir / "metadata.txt");
         std::string contents((std::istreambuf_iterator<char>(metadata)), std::istreambuf_iterator<char>());
-        CHECK(contents == "OIV-THUMBNAILS-1 64 48\n");
+        CHECK(contents == "OIV-THUMBNAILS-2-WEBP-Q90 64 48\n");
     }
 
     {
@@ -640,10 +653,18 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
         REQUIRE(thumbnail);
         CHECK(thumbnail->GetWidth() == 128);
         CHECK(thumbnail->GetHeight() == 96);
-        CHECK(std::equal(expectedThumbnail.begin(), expectedThumbnail.end(), thumbnail->GetBuffer(),
-                         thumbnail->GetBuffer() + thumbnail->GetSizeInMemory()));
+        REQUIRE(expectedThumbnail.size() == thumbnail->GetSizeInMemory());
+        int maximumChannelDifference = 0;
+        for (size_t i = 0; i < thumbnail->GetSizeInMemory(); ++i)
+        {
+            const int difference     = std::to_integer<int>(expectedThumbnail[i]) -
+                                       std::to_integer<int>(thumbnail->GetBuffer()[i]);
+            maximumChannelDifference = std::max(maximumChannelDifference, difference < 0 ? -difference : difference);
+        }
+        CHECK(maximumChannelDifference <= 16);
     }
     CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
+    CHECK(countExtension(".webp") == 1);
 }
 #endif
 

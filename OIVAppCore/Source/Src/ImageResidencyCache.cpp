@@ -21,6 +21,7 @@ namespace
     constexpr uint32_t ThumbnailHeightRatio               = 3;
     constexpr uint32_t ThumbnailWidthRatio                = 4;
     constexpr std::string_view ThumbnailCacheMetadataName = "metadata.txt";
+    constexpr std::string_view ThumbnailCacheVersion      = "OIV-THUMBNAILS-2-WEBP-Q90";
 
     IMCodec::ImageSharedPtr MakeThumbnail(IMCodec::ImageSharedPtr image, uint32_t maxWidth = DefaultThumbnailMaxWidth)
     {
@@ -131,7 +132,7 @@ namespace OIV
             uint32_t storedWidth{}, storedHeight{};
             {
                 std::ifstream metadata(metadataPath);
-                if (metadata >> version >> storedWidth >> storedHeight && version == "OIV-THUMBNAILS-1" &&
+                if (metadata >> version >> storedWidth >> storedHeight && version == ThumbnailCacheVersion &&
                     storedWidth == width && storedHeight == height)
                 {
                     fThumbnailCacheMetadataWidth  = width;
@@ -142,12 +143,12 @@ namespace OIV
             std::error_code error;
             for (std::filesystem::directory_iterator it(fThumbnailCacheDirectory, error), end; !error && it != end;
                  it.increment(error))
-                if (it->path().extension() == ".png")
+                if (it->path().extension() == ".png" || it->path().extension() == ".webp")
                     std::filesystem::remove(it->path(), error);
             if (error)
                 return false;
-            const std::string contents = "OIV-THUMBNAILS-1 " + std::to_string(width) + " " + std::to_string(height) +
-                                         "\n";
+            const std::string contents = std::string(ThumbnailCacheVersion) + " " + std::to_string(width) + " " +
+                                         std::to_string(height) + "\n";
             WriteFileAtomically(metadataPath, std::as_bytes(std::span(contents.data(), contents.size())));
             fThumbnailCacheMetadataWidth  = width;
             fThumbnailCacheMetadataHeight = height;
@@ -197,7 +198,7 @@ namespace OIV
                     contentHash = HashFileContents(std::filesystem::path(filePath));
                 if (contentHash)
                 {
-                    cachePath      = fThumbnailCacheDirectory / (HashName(*contentHash) + ".png");
+                    cachePath      = fThumbnailCacheDirectory / (HashName(*contentHash) + ".webp");
                     const auto key = std::pair{*contentHash, maxWidth};
                     std::unique_lock cacheLock(fThumbnailCacheImagesMutex);
                     const auto cached = fThumbnailCacheImages.find(key);
@@ -285,6 +286,7 @@ namespace OIV
             if (outValue && contentHash)
             {
                 std::unique_lock cacheLock(fThumbnailCacheImagesMutex);
+                // TODO(perf): Measure map size, sweep frequency, and lock time before adding threshold state here.
                 if (fThumbnailCacheImages.size() >= 4096)
                     std::erase_if(fThumbnailCacheImages, [](const auto& entry) { return entry.second.expired(); });
                 if (fThumbnailCacheImages.size() >= 8192)
@@ -308,11 +310,12 @@ namespace OIV
             {
                 try
                 {
-                    const auto encodable = IMUtil::ImageUtil::ConvertImageWithNormalization(
-                        outValue, IMCodec::TexelFormat::I_R8_G8_B8_A8, false);
                     LLUtils::Buffer encoded;
-                    if (encodable &&
-                        fImageLoader.Encode(encodable, LLUTILS_TEXT("png"), encoded) == IMCodec::ImageResult::Success)
+                    // TODO(perf): Keep parameters local unless end-to-end concurrent encoding shows setup is material.
+                    IMCodec::Parameters parameters;
+                    parameters.SetCustom(LLUTILS_TEXT("quality"), 90.0);
+                    if (fImageLoader.Encode(outValue, LLUTILS_TEXT("webp"), parameters, encoded) ==
+                        IMCodec::ImageResult::Success)
                     {
                         std::shared_lock metadataLock(fThumbnailCacheMetadataMutex);
                         if (fThumbnailCacheMetadataWidth == maxWidth && fThumbnailCacheMetadataHeight == maxHeight &&

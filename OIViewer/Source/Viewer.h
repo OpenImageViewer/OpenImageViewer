@@ -75,6 +75,7 @@ namespace OIV::Win32
 namespace OIV
 {
     class ViewerMouseInput;
+    class ImageEncodeSettingsController;
     struct WindowSizeDecision;
     enum class ClipboardDataType
     {
@@ -369,6 +370,7 @@ namespace OIV
         ViewerShell fShell;
         LWS::PlatformContext& fPlatform;
         ViewerSession& fSession;
+        std::unique_ptr<ImageEncodeSettingsController> fImageEncodeSettings;
         // Input acceleration and idle refinement are reset when a new surface attaches.
         bool fIsResamplingEnabled                      = false;
         static constexpr double ZoomAmountPerWheelStep = 0.2;
