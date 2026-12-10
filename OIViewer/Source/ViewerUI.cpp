@@ -5,6 +5,7 @@
 #include <cassert>
 
 #include "Viewer.h"
+#include "ImageEncodeSettingsController.h"
 #include "HandledException.h"
 
 #include <Version.h>

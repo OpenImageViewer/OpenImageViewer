@@ -7,6 +7,7 @@
 #include <cassert>
 
 #include "Viewer.h"
+#include "ImageEncodeSettingsController.h"
 
 #include <Version.h>
 
@@ -432,8 +433,35 @@ namespace OIV
                         rasterized = IMUtil::ImageUtil::Convert(rasterized, IMCodec::TexelFormat::I_R8_G8_B8);
                     if (!rasterized)
                         response.resValue = LLUTILS_TEXT("Unable to prepare the image for saving.");
-                    else if (fSession.fImageLoader.Encode(rasterized, saveFilePath) != IMCodec::ImageResult::Success)
-                        response.resValue = LLUTILS_TEXT("Unable to encode the image in the selected format.");
+                    else
+                    {
+                        const std::filesystem::path outputPath(saveFilePath);
+                        auto extension = outputPath.extension().native();
+                        if (!extension.empty())
+                            extension.erase(0, 1);
+                        IMCodec::ListParameterDescriptors parameters;
+                        const auto parameterResult = fSession.fImageLoader.GetEncoderParameters(extension, parameters);
+                        if (parameterResult == IMCodec::ImageResult::Success && !parameters.empty())
+                        {
+                            if (!fImageEncodeSettings)
+                                fImageEncodeSettings = std::make_unique<ImageEncodeSettingsController>(fPlatform);
+                            const auto shown = fImageEncodeSettings->Show(
+                                outputPath, parameters,
+                                [this, rasterized, saveFilePath](const IMCodec::Parameters& values)
+                                { return fSession.fImageLoader.Encode(rasterized, saveFilePath, values); });
+                            if (!shown)
+                                response.resValue = LLUtils::StringUtility::ConvertString<LLUtils::native_string_type>(
+                                    shown.error().message);
+                        }
+                        else if (parameterResult == IMCodec::ImageResult::Success ||
+                                 parameterResult == IMCodec::ImageResult::NotImplemented)
+                        {
+                            if (fSession.fImageLoader.Encode(rasterized, saveFilePath) != IMCodec::ImageResult::Success)
+                                response.resValue = LLUTILS_TEXT("Unable to encode the image in the selected format.");
+                        }
+                        else
+                            response.resValue = LLUTILS_TEXT("Unable to read encoder options for the selected format.");
+                    }
                 }
             }
         }
