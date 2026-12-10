@@ -34,7 +34,6 @@
 #include "Helpers/ShellCommandHandler.h"
 
 #include <ImageProcessing/TextRasterizer.h>
-#include <ImageProcessing/RawImage.h>
 #include <ImageUtil/ImageUtil.h>
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
@@ -1367,27 +1366,20 @@ namespace OIV
         return fSession.fBrowseSessionController != nullptr && fSession.fBrowseSessionController->JumpFiles(step);
     }
 
-    void Viewer::LoadRaw(const std::byte* buffer, uint32_t width, uint32_t height, uint32_t rowPitch,
-                         IMCodec::TexelFormat texelFormat)
-    {
-        const RawBufferParams params{buffer, width, height, rowPitch, texelFormat};
-        auto pixels = CreateRawImage(params, {IMUtil::AxisAlignedRotation::None, IMUtil::AxisAlignedFlip::Vertical});
-        LoadOivImage(ViewerImage{.pixels = std::move(pixels), .source = ImageSource::Clipboard});
-    }
-
     void Viewer::LoadClipboardText(const LLUtils::native_string_type& text)
     {
-        auto textImage = std::make_unique<TextRasterizer>(fFreeType.get());
-        textImage->SetFontPath(fLabelManager.GetFontPath());
-        textImage->SetText(text);
-        textImage->SetDPI(static_cast<uint32_t>(std::lround(fDPIadjustmentFactor.x * 96.0)),
-                          static_cast<uint32_t>(std::lround(fDPIadjustmentFactor.y * 96.0)));
-        textImage->SetFontSize(10);
-        textImage->SetOutlineWidth(0);
-        textImage->SetTextColor({48, 48, 48, 255});
-        textImage->SetUseMetaText(false);
-        textImage->SetBackgroundColor(LLUtils::Color(255, 255, 255, 255));
-        if (auto pixels = textImage->GetBitmap())
+        // Rasterization is synchronous and GetBitmap returns its own image owner, so the helper needs no heap lifetime.
+        TextRasterizer textImage(fFreeType.get());
+        textImage.SetFontPath(fLabelManager.GetFontPath());
+        textImage.SetText(text);
+        textImage.SetDPI(static_cast<uint32_t>(std::lround(fDPIadjustmentFactor.x * 96.0)),
+                         static_cast<uint32_t>(std::lround(fDPIadjustmentFactor.y * 96.0)));
+        textImage.SetFontSize(10);
+        textImage.SetOutlineWidth(0);
+        textImage.SetTextColor({48, 48, 48, 255});
+        textImage.SetUseMetaText(false);
+        textImage.SetBackgroundColor(LLUtils::Color(255, 255, 255, 255));
+        if (auto pixels = textImage.GetBitmap())
             LoadOivImage(ViewerImage{.pixels = std::move(pixels), .source = ImageSource::ClipboardText});
     }
 
@@ -1459,33 +1451,39 @@ namespace OIV
 
             if (subImageRect.IsEmpty() == false)
             {
-                SetClipboardImage(IMUtil::ImageUtil::GetSubImage(rasterized, subImageRect));
-                auto& texelInfo = IMCodec::GetTexelInfo(
-                    fSession.fImageState.GetRetainedImage(ImageProcessingStage::RenderFormat)->GetOriginalTexelFormat());
-                bool hasOpacityChannel = false;
-                for (auto& channel : texelInfo.channles)
-                    if (channel.semantic == IMCodec::ChannelSemantic::Opacity)
-                    {
-                        hasOpacityChannel = true;
-                        break;
-                    }
-
-                const auto fillColor = hasOpacityChannel ? LLUtils::Color(0, 0, 0, 0) : LLUtils::Color(0, 0, 0, 255);
-                auto colorFilled     = IMUtil::ImageUtil::FillColor(
-                    fSession.fImageState.GetRetainedImage(ImageProcessingStage::RenderFormat), subImageRect, fillColor);
-
-                if (colorFilled != nullptr)
+                if (SetClipboardImage(IMUtil::ImageUtil::GetSubImage(rasterized, subImageRect)))
                 {
-                    auto oivColorFilled = ViewerImage{.pixels     = colorFilled,
-                                                      .metadata   = fSession.fImageState.GetOpenedImage()->metadata,
-                                                      .source     = ImageSource::GeneratedByLib,
-                                                      .sourceName = fSession.fImageState.GetOpenedImage()->sourceName};
-                    auto lastState      = fSession.fResetTransformationMode;
-                    fSession.fResetTransformationMode = ResetTransformationMode::DoNothing;
-                    LoadOivImage(oivColorFilled);
-                    fSession.fResetTransformationMode = lastState;
-                    CancelSelection();
-                    result = OperationResult::Success;
+                    auto& texelInfo = IMCodec::GetTexelInfo(
+                        fSession.fImageState.GetRetainedImage(ImageProcessingStage::RenderFormat)
+                            ->GetOriginalTexelFormat());
+                    bool hasOpacityChannel = false;
+                    for (auto& channel : texelInfo.channles)
+                        if (channel.semantic == IMCodec::ChannelSemantic::Opacity)
+                        {
+                            hasOpacityChannel = true;
+                            break;
+                        }
+
+                    const auto fillColor = hasOpacityChannel ? LLUtils::Color(0, 0, 0, 0)
+                                                             : LLUtils::Color(0, 0, 0, 255);
+                    auto colorFilled     = IMUtil::ImageUtil::FillColor(fSession.fImageState.GetRetainedImage(
+                                                                            ImageProcessingStage::RenderFormat),
+                                                                        subImageRect, fillColor);
+
+                    if (colorFilled != nullptr)
+                    {
+                        auto oivColorFilled = ViewerImage{
+                            .pixels     = colorFilled,
+                            .metadata   = fSession.fImageState.GetOpenedImage()->metadata,
+                            .source     = ImageSource::GeneratedByLib,
+                            .sourceName = fSession.fImageState.GetOpenedImage()->sourceName};
+                        auto lastState                    = fSession.fResetTransformationMode;
+                        fSession.fResetTransformationMode = ResetTransformationMode::DoNothing;
+                        LoadOivImage(oivColorFilled);
+                        fSession.fResetTransformationMode = lastState;
+                        CancelSelection();
+                        result = OperationResult::Success;
+                    }
                 }
             }
         }
