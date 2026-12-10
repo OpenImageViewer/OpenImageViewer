@@ -313,8 +313,6 @@ namespace OIV
         const LLUtils::native_string_type& GetOpenedFileName() const;
         bool IsOpenedImageIsAFile() const;
         void TransformImage(IMUtil::AxisAlignedRotation transform, IMUtil::AxisAlignedFlip flip);
-        void LoadRaw(const std::byte* buffer, uint32_t width, uint32_t height, uint32_t rowPitch,
-                     IMCodec::TexelFormat texelFormat);
         ClipboardDataType PasteFromClipBoard();
         void LoadClipboardText(const LLUtils::native_string_type& text);
         bool SetClipboardImage(IMCodec::ImageSharedPtr image);
@@ -455,6 +453,7 @@ namespace OIV
         // Residency completions identify the source path. Keep the folder index beside that key for direct lookup;
         // the index is revalidated against the active folder because folder replacement clears this map.
         std::map<LLUtils::native_string_type, size_t> fThumbnailTasks;
+        // TODO(memory): Measure repeated file edits first; weak ownership needs batched cleanup and dock/popout reuse tests.
         std::map<ImageResidencyCacheValue, LWS::BitmapSharedPtr, std::owner_less<ImageResidencyCacheValue>>
             fThumbnailBitmaps;
         LWS::Window fThumbnailPopoutWindow;
