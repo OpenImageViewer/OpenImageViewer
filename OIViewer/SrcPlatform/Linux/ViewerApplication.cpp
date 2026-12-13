@@ -1,5 +1,6 @@
 #include "ViewerApplication.h"
 #include "ViewerApplicationPlatformState.h"
+#include "TrayWindowController.h"
 
 #include <exception>
 #include <utility>
@@ -8,16 +9,16 @@ namespace OIV
 {
     void ViewerApplication::InitializeNotificationIcons()
     {
-        const std::weak_ptr<int> lifetime = fTrayLifetime;
         try
         {
+            fNativeWindowState->trayLifetime     = std::make_shared<int>(0);
+            const std::weak_ptr<int> lifetime    = fNativeWindowState->trayLifetime;
             fNativeWindowState->notificationItem = std::make_unique<StatusNotifierItem>(
                 fPlatform, fViewer.fWindow.ApplicationIcon(),
                 [this, lifetime](std::string activationToken)
                 {
-                    if (!lifetime.expired())
-                        OnNotificationIcon({LWS::NotificationIconGroup::NotificationIconAction::Select},
-                                           std::move(activationToken));
+                    if (!lifetime.expired() && !fViewer.fIsShuttingDown)
+                        Linux::TrayWindowController::ToggleVisibility(fViewer.fWindow.GetWindow(), activationToken);
                 },
                 [this, lifetime]
                 {
@@ -62,6 +63,36 @@ namespace OIV
         {
             // Tray support is optional and must not prevent the viewer from starting.
         }
+    }
+
+    void ViewerApplication::ShutdownNotificationIcons()
+    {
+        // D-Bus callbacks may already be posted to the UI loop when the item is destroyed.
+        if (fNativeWindowState)
+        {
+            fNativeWindowState->trayLifetime.reset();
+            fNativeWindowState->notificationItem.reset();
+        }
+    }
+
+    bool ViewerApplication::CanUseTray() const
+    {
+        return fNativeWindowState && fNativeWindowState->notificationItem &&
+               fNativeWindowState->notificationItem->IsAvailable();
+    }
+
+    void ViewerApplication::MinimizeViewer()
+    {
+        if (CanUseTray())
+            std::ignore = fViewer.fWindow.SetVisible(false);
+        else
+            std::ignore = fViewer.fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized);
+    }
+
+    void ViewerApplication::UpdateTrayViewState(const TrayViewState& state)
+    {
+        if (fNativeWindowState && fNativeWindowState->notificationItem)
+            fNativeWindowState->notificationItem->UpdateViewState(state);
     }
 
     LWS::Handle ViewerApplication::FindTrayBarWindow()

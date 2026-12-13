@@ -12,9 +12,7 @@ namespace OIV
 {
     void ViewerApplication::CloseApplication(bool closeToTray)
     {
-        const bool trayAvailable = fNativeWindowState && fNativeWindowState->notificationItem &&
-                                   fNativeWindowState->notificationItem->IsAvailable();
-        std::ignore = Linux::TrayWindowController::Close(fViewer.fWindow.GetWindow(), closeToTray, trayAvailable,
+        std::ignore = Linux::TrayWindowController::Close(fViewer.fWindow.GetWindow(), closeToTray, CanUseTray(),
                                                          [this] { fPlatform.RequestQuit(); });
     }
 }  // namespace OIV

@@ -4,10 +4,6 @@
 #include "UI/AboutForm.h"
 #include "UI/FileAssociationPrompt.h"
 #include <OIVAppCore/FileAssociationSession.h>
-#include <LWS/NotificationIconGroup.hpp>
-#ifdef LWS_HAS_WIN32_BACKEND
-#include "ContextMenu.h"
-#endif
 #include <string>
 #include <thread>
 namespace OIV
@@ -42,11 +38,13 @@ namespace OIV
         void StartResize(IMCodec::ImageSharedPtr source, LLUtils::RectI32 bounds, ViewerImage opened,
                          uint64_t generation, ImageResizeRequest request);
         void InitializeNotificationIcons();
+        void ShutdownNotificationIcons();
+        bool CanUseTray() const;
+        void MinimizeViewer();
+        void UpdateTrayViewState(const TrayViewState& state);
         void CloseApplication(bool closeToTray);
         void ProcessTopMost();
         void SetTopMostUserMesage();
-        void OnNotificationIcon(LWS::NotificationIconGroup::NotificationIconEventArgs args,
-                                std::string activationToken = {});
         struct NativeWindowState;
         LWS::PlatformContext& fPlatform;
         const UserDirectories& fUserDirectories;
@@ -54,11 +52,6 @@ namespace OIV
         std::unique_ptr<FileAssociationSession> fFileAssociations;
         uint64_t fAssociationRequestId{};
         std::unique_ptr<NativeWindowState> fNativeWindowState;
-#ifdef LWS_HAS_WIN32_BACKEND
-        [[nodiscard]] LWS::Rect GetNotificationIconRect(LWS::NotificationIconGroup::IconID iconId) const;
-        LWS::NotificationIconGroup::IconID fNotificationIconID;
-        std::unique_ptr<ContextMenu<int>> fNotificationContextMenu;
-#endif
         int fTopMostCounter = 0;
         LWS::Timer fTimerTopMostRetention;
         Viewer fViewer;
@@ -68,7 +61,6 @@ namespace OIV
         std::unique_ptr<FileAssociationPrompt> fAssociationPrompt;
         // Posted completions use a weak lifetime token; shutdown invalidates it before joining the worker.
         std::shared_ptr<int> fResizeLifetime = std::make_shared<int>(0);
-        std::shared_ptr<int> fTrayLifetime   = std::make_shared<int>(0);
         std::thread fResizeWorker;
         uint64_t fResizeRequestId{};
         bool fResizeBusy{};

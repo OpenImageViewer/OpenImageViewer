@@ -30,8 +30,6 @@ namespace OIV
                       {
 #ifdef LWS_HAS_WIN32_BACKEND
                           fViewer.EnableRawMouse();
-                          fNotificationContextMenu = std::make_unique<ContextMenu<int>>(fViewer.fWindow.GetWindow());
-                          fNotificationContextMenu->AddItem(LLUTILS_TEXT("Quit"), int{});
 #endif
                           InitializeNotificationIcons();
                           std::ignore = fTimerTopMostRetention.SetTargetWindow(&fViewer.fWindow.GetWindow());
@@ -46,26 +44,10 @@ namespace OIV
                           StopFileAssociationOperation();
                           fResizeLifetime.reset();
                           fTimerTopMostRetention.SetInterval(0);
-#ifdef LWS_HAS_WIN32_BACKEND
-                          if (fNativeWindowState)
-                              fNativeWindowState->notificationSubscription.Unsubscribe();
-                          fNotificationContextMenu.reset();
-#endif
+                          ShutdownNotificationIcons();
                       },
-                      .close = [this](bool tray) { CloseApplication(tray); },
-                      .minimize =
-                          [this]
-                      {
-#ifdef OIVIEWER_PLATFORM_LINUX
-                          if (fNativeWindowState && fNativeWindowState->notificationItem &&
-                              fNativeWindowState->notificationItem->IsAvailable())
-                          {
-                              std::ignore = fViewer.fWindow.SetVisible(false);
-                              return;
-                          }
-#endif
-                          std::ignore = fViewer.fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized);
-                      },
+                      .close        = [this](bool tray) { CloseApplication(tray); },
+                      .minimize     = [this] { MinimizeViewer(); },
                       .destroyed    = [this] { fPlatform.RequestQuit(); },
                       .showSettings = [this] { ShowSettings(); },
                       .settingsReloaded =
@@ -87,27 +69,9 @@ namespace OIV
                               fTimerTopMostRetention.SetInterval(1000);
                           }
                       },
-                      .canTray =
-                          [this]
-                      {
-#ifdef OIVIEWER_PLATFORM_LINUX
-                          return fNativeWindowState && fNativeWindowState->notificationItem &&
-                                 fNativeWindowState->notificationItem->IsAvailable();
-#else
-                          return fPlatform.Supports(LWS::PlatformFeature::NotificationIcon).value_or(false);
-#endif
-                      },
-                      .trayViewStateChanged =
-                          [this](const TrayViewState& state)
-                      {
-#ifdef OIVIEWER_PLATFORM_LINUX
-                          if (fNativeWindowState && fNativeWindowState->notificationItem)
-                              fNativeWindowState->notificationItem->UpdateViewState(state);
-#else
-                          static_cast<void>(state);
-#endif
-                      },
-                      .showResizeForm = [this] { ShowResizeForm(); },
+                      .canTray              = [this] { return CanUseTray(); },
+                      .trayViewStateChanged = [this](const TrayViewState& state) { UpdateTrayViewState(state); },
+                      .showResizeForm       = [this] { ShowResizeForm(); },
                       .showAbout =
                           [this]
                       {
@@ -141,11 +105,7 @@ namespace OIV
     ViewerApplication::~ViewerApplication()
     {
         fResizeLifetime.reset();
-        fTrayLifetime.reset();
-#ifdef OIVIEWER_PLATFORM_LINUX
-        if (fNativeWindowState)
-            fNativeWindowState->notificationItem.reset();
-#endif
+        ShutdownNotificationIcons();
         if (fResizeWorker.joinable())
             fResizeWorker.join();
         fAssociationPrompt.reset();
@@ -171,15 +131,10 @@ namespace OIV
             fSettings = std::make_unique<SettingsController>(
                 fPlatform, fViewer.fResources, fViewer.fSettingsFile,
                 [this](const auto& id, const auto& value) { ApplyEditorSetting(id, LWSSettings::FormatValue(value)); },
-                std::move(extensions), fUserDirectories.config,
-                LWS::WindowPlacement{fViewer.fLayout.settingsPosition, fViewer.fLayout.settingsClientSize},
-                fViewer.fLayout.settingsPositionScale,
-                [this](const LWS::WindowPlacement& placement, double positionScale)
+                std::move(extensions), fUserDirectories.config, fViewer.fLayout.settings,
+                [this](const SavedWindowPlacement& placement)
                 {
-                    auto& layout                 = fViewer.fLayout;
-                    layout.settingsPosition      = placement.position;
-                    layout.settingsClientSize    = placement.clientSize;
-                    layout.settingsPositionScale = positionScale;
+                    fViewer.fLayout.settings = placement;
                     fViewer.QueueWindowLayoutSave();
                 });
         }
