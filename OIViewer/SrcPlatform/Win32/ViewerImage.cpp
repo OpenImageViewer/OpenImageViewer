@@ -13,31 +13,37 @@
 
 #include <array>
 #include <climits>
-#include <cstring>
+#include <vector>
 
 namespace OIV
 {
-    void Viewer::DeleteOpenedFile(bool permanently)
+    void Viewer::DeleteFile(const LLUtils::native_string_type& fileNameToRemove, bool permanently)
     {
-        const size_t stringLength = GetOpenedFileName().length();
-        auto buffer               = std::make_unique<wchar_t[]>(stringLength + 2);
-        std::memcpy(buffer.get(), GetOpenedFileName().c_str(), (stringLength + 1) * sizeof(wchar_t));
-        buffer[stringLength + 1] = L'\0';
+        if (fileNameToRemove.empty())
+            return;
+
+        std::vector<wchar_t> buffer(fileNameToRemove.begin(), fileNameToRemove.end());
+        buffer.push_back(L'\0');
+        buffer.push_back(L'\0');
 
         SHFILEOPSTRUCT fileOperation{reinterpret_cast<HWND>(GetWindowHandle()),
                                      FO_DELETE,
-                                     buffer.get(),
+                                     buffer.data(),
                                      nullptr,
                                      static_cast<FILEOP_FLAGS>(permanently ? 0 : FOF_ALLOWUNDO),
                                      FALSE,
                                      nullptr,
                                      nullptr};
 
-        const auto fileNameToRemove = GetOpenedFileName();
-        fRequestedFileForRemoval    = fileNameToRemove;
+        const bool removesOpenedFile = fileNameToRemove == GetOpenedFileName();
+        if (removesOpenedFile)
+            fRequestedFileForRemoval = fileNameToRemove;
         if (SHFileOperation(&fileOperation) == 0 && fileOperation.fAnyOperationsAborted == FALSE)
-            ProcessRemovalOfOpenedFile(fileNameToRemove);
-        else
+        {
+            if (removesOpenedFile)
+                ProcessRemovalOfOpenedFile(fileNameToRemove);
+        }
+        else if (removesOpenedFile)
             fRequestedFileForRemoval.clear();
     }
 

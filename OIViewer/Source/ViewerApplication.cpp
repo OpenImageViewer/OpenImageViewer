@@ -19,7 +19,8 @@ namespace OIV
           fTimerTopMostRetention(platform),
           fViewer(platform, fSession, directories, ResolveViewerResources(directories),
                   {
-                      .created = [this]
+                      .created =
+                          [this]
                       {
                           if (!fViewer.fHasRestoredMainPosition)
                               std::ignore = fViewer.fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor);
@@ -31,8 +32,6 @@ namespace OIV
                           fViewer.EnableRawMouse();
 #endif
                           InitializeNotificationIcons();
-                          fNotificationContextMenu = std::make_unique<ContextMenu<int>>(fViewer.fWindow.GetWindow());
-                          fNotificationContextMenu->AddItem(LLUTILS_TEXT("Quit"), int{});
                           std::ignore = fTimerTopMostRetention.SetTargetWindow(&fViewer.fWindow.GetWindow());
                           fTimerTopMostRetention.SetCallback(fViewer.MakeSafeCallback([this] { ProcessTopMost(); }));
                           StartFileAssociationOperation(FileAssociationAction::Check);
@@ -45,13 +44,10 @@ namespace OIV
                           StopFileAssociationOperation();
                           fResizeLifetime.reset();
                           fTimerTopMostRetention.SetInterval(0);
-#ifdef LWS_HAS_WIN32_BACKEND
-                          if (fNativeWindowState)
-                              fNativeWindowState->notificationSubscription.Unsubscribe();
-#endif
-                          fNotificationContextMenu.reset();
+                          ShutdownNotificationIcons();
                       },
                       .close        = [this](bool tray) { CloseApplication(tray); },
+                      .minimize     = [this] { MinimizeViewer(); },
                       .destroyed    = [this] { fPlatform.RequestQuit(); },
                       .showSettings = [this] { ShowSettings(); },
                       .settingsReloaded =
@@ -73,7 +69,9 @@ namespace OIV
                               fTimerTopMostRetention.SetInterval(1000);
                           }
                       },
-                      .showResizeForm = [this] { ShowResizeForm(); },
+                      .canTray              = [this] { return CanUseTray(); },
+                      .trayViewStateChanged = [this](const TrayViewState& state) { UpdateTrayViewState(state); },
+                      .showResizeForm       = [this] { ShowResizeForm(); },
                       .showAbout =
                           [this]
                       {
@@ -107,6 +105,7 @@ namespace OIV
     ViewerApplication::~ViewerApplication()
     {
         fResizeLifetime.reset();
+        ShutdownNotificationIcons();
         if (fResizeWorker.joinable())
             fResizeWorker.join();
         fAssociationPrompt.reset();
@@ -132,15 +131,10 @@ namespace OIV
             fSettings = std::make_unique<SettingsController>(
                 fPlatform, fViewer.fResources, fViewer.fSettingsFile,
                 [this](const auto& id, const auto& value) { ApplyEditorSetting(id, LWSSettings::FormatValue(value)); },
-                std::move(extensions), fUserDirectories.config,
-                LWS::WindowPlacement{fViewer.fLayout.settingsPosition, fViewer.fLayout.settingsClientSize},
-                fViewer.fLayout.settingsPositionScale,
-                [this](const LWS::WindowPlacement& placement, double positionScale)
+                std::move(extensions), fUserDirectories.config, fViewer.fLayout.settings,
+                [this](const SavedWindowPlacement& placement)
                 {
-                    auto& layout = fViewer.fLayout;
-                    layout.settingsPosition = placement.position;
-                    layout.settingsClientSize = placement.clientSize;
-                    layout.settingsPositionScale = positionScale;
+                    fViewer.fLayout.settings = placement;
                     fViewer.QueueWindowLayoutSave();
                 });
         }
@@ -233,7 +227,7 @@ namespace OIV
             {
                 input.originalBounds = bounds;
                 input.onResize       = [this, source = std::move(source), bounds, opened = *opened,
-                                        generation = fSession.Image().GetSourceGeneration()](ImageResizeRequest request)
+                                  generation = fSession.Image().GetSourceGeneration()](ImageResizeRequest request)
                 { StartResize(source, bounds, opened, generation, request); };
             }
         }
@@ -358,7 +352,7 @@ namespace OIV
         }
         return {
             .clientSize         = initialClientSize,
-            .styles             = LWS::WindowStyleFlags(Viewer::WindowChromeStyles),
+            .styles             = LWS::WindowStyleFlags(Viewer::WindowFrameStyles),
             .backgroundColor    = LLUtils::Color(45, 45, 48),
             .dragAndDropEnabled = fPlatform.Supports(LWS::PlatformFeature::DragAndDrop).value_or(false),
         };

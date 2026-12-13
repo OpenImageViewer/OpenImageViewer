@@ -432,28 +432,35 @@ namespace OIV
 
         LL_LOG(ResidencyLog(), requestSucceeded ? LLUtils::LogLevel::Debug : LLUtils::LogLevel::Warning,
                "Decode version {} completed: {}", request.version, requestSucceeded);
-        bool isCurrentRequest = false;
-        {
-            std::lock_guard lock(fMutex);
-            const auto pendingTaskIt = fPendingTasks.find(request.key);
-            isCurrentRequest = pendingTaskIt != fPendingTasks.end() && pendingTaskIt->second.version == request.version;
-            if (isCurrentRequest)
-            {
-                if (requestSucceeded)
-                    fResidentCache.SetResident(request.key, value);
-                else
-                    fResidentCache.SetFailure(request.key);
-
-                fPendingTasks.erase(pendingTaskIt);
-            }
-        }
-        if (isCurrentRequest)
-            PublishResidencyChanged(
-                request.key, requestSucceeded ? ResidencyState::Resident : ResidencyState::Failed,
-                requestSucceeded && itemType == ImageResidencyCacheItemType::Thumbnail ? value
-                                                                                       : ImageResidencyCacheValue{});
+        const auto state = requestSucceeded ? ResidencyState::Resident : ResidencyState::Failed;
+        if (CommitCompletion(request.key, request.version, state, value))
+            PublishResidencyChanged(request.key, state,
+                                    requestSucceeded && itemType == ImageResidencyCacheItemType::Thumbnail
+                                        ? value
+                                        : ImageResidencyCacheValue{});
 
         return requestSucceeded ? value : ImageResidencyCacheValue{};
+    }
+
+    // A removed or superseded request may still finish, but it must leave the cache and its listeners alone.
+    // Callers publish after the lock has been released and control when their ticket becomes ready.
+    bool ImageResidencyCache::CommitCompletion(const ImageResidencyCacheKey& key, std::uint64_t version,
+                                               ResidencyState state, const ImageResidencyCacheValue& value)
+    {
+        std::lock_guard lock(fMutex);
+        const auto pending = fPendingTasks.find(key);
+        if (pending == fPendingTasks.end() || pending->second.version != version)
+            return false;
+
+        if (state == ResidencyState::Resident)
+            fResidentCache.SetResident(key, value);
+        else if (state == ResidencyState::Failed)
+            fResidentCache.SetFailure(key);
+        else
+            fResidentCache.Clear(key);
+
+        fPendingTasks.erase(pending);
+        return true;
     }
 
     TicketID ImageResidencyCache::requestResidencyAsync(const LLUtils::native_string_type& filePath,
@@ -527,21 +534,8 @@ namespace OIV
                                 {
                                     // The deferred ticket must complete even if thumbnail processing throws.
                                 }
-                                bool completed = false;
-                                {
-                                    std::lock_guard lock(fMutex);
-                                    const auto pending = fPendingTasks.find(key);
-                                    if (pending != fPendingTasks.end() && pending->second.version == version)
-                                    {
-                                        if (thumbnail)
-                                            fResidentCache.SetResident(key, thumbnail);
-                                        else
-                                            fResidentCache.Clear(key);
-                                        fPendingTasks.erase(pending);
-                                        completed = true;
-                                    }
-                                }
                                 const auto state = thumbnail ? ResidencyState::Resident : ResidencyState::NotResident;
+                                const bool completed = CommitCompletion(key, version, state, thumbnail);
                                 thumbnailTask.SetValue(thumbnail);
                                 if (completed)
                                     PublishResidencyChanged(key, state, std::move(thumbnail));

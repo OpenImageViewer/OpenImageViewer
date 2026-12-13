@@ -9,23 +9,21 @@
 #include <LLUtils/StringUtility.h>
 
 #include <limits>
-#include <filesystem>
 #include <sstream>
 
 namespace OIV
 {
-    namespace
+    bool ShellCommandHandler::RevealFile(const LLUtils::native_string_type& path)
     {
-        bool RevealInFileExplorer(const std::filesystem::path& path)
-        {
-            PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.c_str());
-            if (item == nullptr)
-                return false;
-            const HRESULT result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-            ILFree(item);
-            return SUCCEEDED(result);
-        }
-    }  // namespace
+        if (path.empty())
+            return false;
+        PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.c_str());
+        if (item == nullptr)
+            return false;
+        const HRESULT result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+        ILFree(item);
+        return SUCCEEDED(result);
+    }
 
     LLUtils::native_string_type ShellCommandHandler::Execute(const CommandManager::CommandRequest& request,
                                                              const LLUtils::native_string_type& openedFileName,
@@ -77,7 +75,7 @@ namespace OIV
         else if (command == "containingFolder")
         {
             if (openedFileName.empty() == false)
-                if (!RevealInFileExplorer(openedFileName))
+                if (!RevealFile(openedFileName))
                     result = LLUTILS_TEXT("Unable to reveal the file");
         }
         else if (command == "openWith")

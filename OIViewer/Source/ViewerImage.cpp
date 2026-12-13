@@ -38,7 +38,6 @@
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
 
-#include "ContextMenu.h"
 #include "Globals.h"
 #include "WindowPlacement.h"
 #include <OIVAppCore/ConfigurationLoader.h>
@@ -278,11 +277,11 @@ namespace OIV
         fSession.OpenImage(oivImage);
         const auto& openedFile = GetOpenedFileName();
         auto& thumbnailControl = fWindow.GetThumbnailControl();
-        bool selectedByIndex = false;
+        bool selectedByIndex   = false;
         if (fSession.fBrowseSessionController && !openedFile.empty())
         {
             const auto& fileList = fSession.fBrowseSessionController->GetFolderFileList();
-            const auto index = fileList.GetCurrentIndex();
+            const auto index     = fileList.GetCurrentIndex();
             if (fileList.IsIndexValid(index))
             {
                 const auto selectedIndex = static_cast<size_t>(index);
@@ -316,12 +315,6 @@ namespace OIV
         fWindow.SetShowImageControl(fShowSubImagePanel && IsSubImagesVisible());
         UnloadWelcomeMessage();
         DisplayOpenedFileName();
-
-        if (fContextMenu != nullptr)
-        {
-            fContextMenu->EnableItem(LLUTILS_TEXT("Open containing folder"), oivImage.source == ImageSource::File);
-            fContextMenu->EnableItem(LLUTILS_TEXT("Open in photoshop"), oivImage.source == ImageSource::File);
-        }
 
         fRefreshOperation.End();
         fFileDisplayTimer.Stop();
@@ -564,6 +557,8 @@ namespace OIV
             selectActiveThumbnail();
             UpdateThumbnailPanelVisibility();
             RestoreThumbnailPopoutIfReady();
+            // A refresh may leave the viewport unchanged, so it must not depend on another scroll event to start work.
+            UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
             return;
         }
         const auto previousFiles = fWindow.GetThumbnailControl().Files();
@@ -591,6 +586,7 @@ namespace OIV
         selectActiveThumbnail();
         UpdateThumbnailPanelVisibility();
         RestoreThumbnailPopoutIfReady();
+        UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
     }
 
     void Viewer::UpdateThumbnailPanelVisibility()
@@ -954,14 +950,55 @@ namespace OIV
             fThumbnailPopoutControl->SetDisplayZoomRange(minimum, maximum);
     }
 
+    void Viewer::ConfigureThumbnailContextMenu(ThumbnailControl& control)
+    {
+        control.SetFileContextMenuProvider(
+            [this](const LLUtils::native_string_type& path)
+            {
+                const auto copyText =
+                    [this](const LLUtils::native_char_type* text, const LLUtils::native_string_type& value)
+                {
+                    if (fClipboardHelper.SetClipboardText(fWindow.GetWindow(), value.c_str()) !=
+                        LWS::ClipboardResult::Success)
+                        SetUserMessage(LLUtils::native_string_type(text));
+                };
+                const auto action = [](std::string label, std::function<void()> execute)
+                {
+                    return LWSUI::ContextMenuItem{.label  = std::move(label),
+                                                  .action = [execute = std::move(execute)](LWSUI::Control&)
+                                                  { execute(); }};
+                };
+                const auto copyFileName      = action("Copy file name",
+                                                      [path, copyText]
+                                                      {
+                                                     copyText(LLUTILS_TEXT("Unable to copy file name"),
+                                                              std::filesystem::path(path).filename().native());
+                                                      });
+                const auto copyFullPath      = action("Copy full path", [path, copyText]
+                                                      { copyText(LLUTILS_TEXT("Unable to copy full path"), path); });
+                const auto moveToRecycleBin  = action("Move to Recycle Bin", [this, path] { DeleteFile(path, false); });
+                const auto deletePermanently = action("Delete Permanently", [this, path] { DeleteFile(path, true); });
+                const auto revealInExplorer  = action("Open in File Explorer",
+                                                      [this, path]
+                                                      {
+                                                         if (!ShellCommandHandler::RevealFile(path))
+                                                             SetUserMessage(LLUTILS_TEXT("Unable to reveal the file"));
+                                                      });
+                return std::vector<LWSUI::ContextMenuItem>{
+                    copyFileName,     copyFullPath,      LWSUI::ContextMenuItem::Separator(),
+                    moveToRecycleBin, deletePermanently, LWSUI::ContextMenuItem::Separator(),
+                    revealInExplorer};
+            });
+    }
+
     void Viewer::OpenThumbnailPopout()
     {
         if (!fThumbnailPopoutWindow.IsCreated())
         {
             LWS::WindowConfig popoutConfig{.owner      = &fWindow.GetWindow(),
                                            .title      = LLUtils::StringUtility::ToNativeString("Thumbnails"),
-                                           .position   = fLayout.thumbnailPosition,
-                                           .clientSize = fLayout.hasThumbnailGeometry ? fLayout.thumbnailClientSize
+                                           .position   = fLayout.thumbnail.position,
+                                           .clientSize = fLayout.hasThumbnailGeometry ? fLayout.thumbnail.clientSize
                                                                                       : LWS::LogicalSize{820, 180},
                                            .styles     = LWS::WindowStyle::Caption | LWS::WindowStyle::CloseButton |
                                                          LWS::WindowStyle::MaximizeButton |
@@ -974,11 +1011,10 @@ namespace OIV
 #endif
             if (fThumbnailPopoutWindow.Create(popoutConfig) != LWS::Result::Success)
                 return;
-            std::ignore = RestoreWindowPlacement(
-                fThumbnailPopoutWindow,
-                LWS::WindowPlacementRequest{.position = fLayout.thumbnailPosition,
-                                            .clientSize = popoutConfig.clientSize},
-                fLayout.thumbnailPositionScale);
+            std::ignore = RestoreWindowPlacement(fThumbnailPopoutWindow,
+                                                 LWS::WindowPlacementRequest{.position   = fLayout.thumbnail.position,
+                                                                             .clientSize = popoutConfig.clientSize},
+                                                 fLayout.thumbnail.positionScale);
             if (!IsWindowAtLeastHalfVisibleOnWorkArea(fThumbnailPopoutWindow))
                 std::ignore = LWS::PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(),
                                                    LWS::WindowPlacementHint::NearOwner,
@@ -1030,8 +1066,7 @@ namespace OIV
                                                      });
             auto control            = std::make_unique<ThumbnailControl>();
             fThumbnailPopoutControl = control.get();
-            fThumbnailPopoutControl->SetContextMenuProvider([](LWSUI::Control&, const LWSUI::ContextMenuRequest&)
-                                                            { return std::vector<LWSUI::ContextMenuItem>{}; });
+            ConfigureThumbnailContextMenu(*fThumbnailPopoutControl);
             fThumbnailPopoutControl->SetViewportPadding(fThumbnailPadding);
             fThumbnailPopoutControl->SetAlphaBlending(fThumbnailAlphaBlending);
             fThumbnailPopoutControl->SetSmoothScroll(fThumbnailSmoothScroll);
@@ -1090,26 +1125,37 @@ namespace OIV
         fLayoutSaveTimer.SetInterval(250);
     }
 
-    void Viewer::SaveWindowLayout()
+    void Viewer::UpdateMainWindowLayout()
     {
-        if (!fWindow.GetWindow().IsCreated())
+        const auto& window = fWindow.GetWindow();
+        if (!window.IsCreated() || window.GetWindowMode() != LWS::WindowMode::Windowed)
             return;
 
-        const auto mainState = fWindow.GetWindow().GetShowState();
-        if (mainState != LWS::WindowShowState::Minimized)
-        {
-            fLayout.mainMaximized = mainState == LWS::WindowShowState::Maximized;
-            if (!fLayout.mainMaximized)
-            {
-                const auto placement   = fWindow.GetWindow().GetPlacement();
-                fLayout.mainPosition   = placement.position;
-                fLayout.mainClientSize = placement.clientSize;
+        auto state = window.GetShowState();
 #ifdef LWS_HAS_WIN32_BACKEND
-                if (const auto dpi = LWS::Win32::GetDpi(fWindow.GetWindow()); dpi && *dpi != 0)
-                    fLayout.mainPositionScale = *dpi / 96.0;
-#endif
-            }
+        // WM_MOVE may arrive before WM_SIZE publishes the new LWS show state.
+        if (const auto hwnd = LWS::Win32::GetHwnd(window))
+        {
+            if (IsIconic(*hwnd))
+                state = LWS::WindowShowState::Minimized;
+            else if (IsZoomed(*hwnd))
+                state = LWS::WindowShowState::Maximized;
         }
+#endif
+        if (state == LWS::WindowShowState::Minimized)
+            return;
+
+        fLayout.mainMaximized = state == LWS::WindowShowState::Maximized;
+        if (!fLayout.mainMaximized)
+            fLayout.main = CaptureWindowPlacement(window, fLayout.main.positionScale);
+        fLayout.hasMainGeometry = true;
+    }
+
+    void Viewer::SaveWindowLayout()
+    {
+        // Destruction has already invalidated the public native geometry queries. The last live event
+        // captured the main window state, even when the debounced save has not fired yet.
+        UpdateMainWindowLayout();
         fLayout.sidebarVisible       = fShowSubImagePanel;
         fLayout.sidebarWidth         = fWindow.SidebarPanelWidth();
         fLayout.thumbnailPanelHeight = fWindow.ThumbnailPanelHeight();
@@ -1126,18 +1172,10 @@ namespace OIV
                 fLayout.thumbnailMaximized = popoutState == LWS::WindowShowState::Maximized;
                 if (!fLayout.thumbnailMaximized)
                 {
-                    const auto placement        = fThumbnailPopoutWindow.GetPlacement();
-                    fLayout.thumbnailPosition   = placement.position;
-                    fLayout.thumbnailClientSize = placement.clientSize;
-#ifdef LWS_HAS_WIN32_BACKEND
-                    if (const auto dpi = LWS::Win32::GetDpi(fThumbnailPopoutWindow); dpi && *dpi != 0)
-                        fLayout.thumbnailPositionScale = *dpi / 96.0;
-#endif
-                    fLayout.hasThumbnailGeometry = true;
+                    fLayout.thumbnail = CaptureWindowPlacement(fThumbnailPopoutWindow, fLayout.thumbnail.positionScale);
                 }
             }
         }
-        fLayout.hasMainGeometry = true;
         SaveViewerLayout(fLayoutFile, fLayout);
     }
 
@@ -1155,16 +1193,17 @@ namespace OIV
         fWindow.ResetPanelSizes();
         fWindow.GetThumbnailControl().SetDisplayScale(1.f);
         ApplyInterface(true);
-        std::ignore                  = fWindow.SetWindowMode(LWS::WindowMode::Windowed);
+        std::ignore = fWindow.SetWindowMode(LWS::WindowMode::Windowed);
+        NotifyTrayViewStateChanged();
         std::ignore                  = fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Restored);
         std::ignore                  = fWindow.GetWindow().RequestPlacement({.clientSize = fDefaultMainClientSize});
         std::ignore                  = fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor);
         fLayout                      = {};
-        fLayout.mainClientSize       = fDefaultMainClientSize;
+        fLayout.main.clientSize      = fDefaultMainClientSize;
         fLayout.sidebarVisible       = true;
         fLayout.sidebarWidth         = 160.f;
         fLayout.thumbnailPanelHeight = 240.f;
-        fLayout.thumbnailClientSize  = {820, 180};
+        fLayout.thumbnail.clientSize = {820, 180};
         fLayout.thumbnailZoom        = 1.f;
         fLayout.hasThumbnailGeometry = false;
         SaveWindowLayout();

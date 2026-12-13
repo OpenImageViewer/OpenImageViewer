@@ -11,16 +11,18 @@ target_link_libraries(${TargetName} PUBLIC PkgConfig::GTK3 PkgConfig::GIOUnix)
 
 target_sources(${TargetName} PRIVATE
     ClipboardSetup.cpp
-    ContextMenuBackend.cpp
     ExceptionHandler.cpp
     ExceptionHandler.h
     FileAssociations.cpp
+    ContextMenuBackend.cpp
     FileAssociations.h
     LinuxKeyBindings.cpp
     LinuxKeyBindings.h
     MainWindow.cpp
     MonitorProvider.cpp
     ShellCommandHandler.cpp
+    StatusNotifierItem.cpp
+    StatusNotifierItem.h
     Viewer.cpp
     ViewerImage.cpp
     ViewerInput.cpp

@@ -122,6 +122,8 @@ namespace OIV
         static size_t GetWorkerCount(size_t threadCount);
         TicketID SubmitTask(const ImageResidencyCacheKey& key, std::uint64_t version, int priority);
         ImageResidencyCacheValue ProcessTask(const ImageResidencyCacheTaskRequest& request);
+        bool CommitCompletion(const ImageResidencyCacheKey& key, std::uint64_t version, ResidencyState state,
+                              const ImageResidencyCacheValue& value);
         void ClearResidency(const ImageResidencyCacheKey& key, bool pendingOnly);
         void PublishResidencyChanged(const ImageResidencyCacheKey& key, ResidencyState state,
                                      ImageResidencyCacheValue value = {}) noexcept;

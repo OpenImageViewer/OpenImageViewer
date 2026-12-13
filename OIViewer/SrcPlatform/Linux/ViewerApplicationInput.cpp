@@ -4,8 +4,7 @@
 
 #include "ViewerApplicationPlatformState.h"
 #include "ViewerMouseInput.h"
-
-#include <LLUtils/Exception.h>
+#include "TrayWindowController.h"
 
 #include <OIVAppCore/ConfigurationLoader.h>
 
@@ -13,8 +12,7 @@ namespace OIV
 {
     void ViewerApplication::CloseApplication(bool closeToTray)
     {
-        if (closeToTray)
-            LL_EXCEPTION_NOT_IMPLEMENT("Close-to-tray is not implemented on Linux");
-        fPlatform.RequestQuit();
+        std::ignore = Linux::TrayWindowController::Close(fViewer.fWindow.GetWindow(), closeToTray, CanUseTray(),
+                                                         [this] { fPlatform.RequestQuit(); });
     }
 }  // namespace OIV

@@ -51,6 +51,8 @@ namespace OIV
     void Viewer::InitializeRawInput()
     {
         using namespace LInput;
+        // The selected input path is fixed for this session; setting edits apply after restart.
+        fRawMouseInputActive = fUseRawMouseInput;
         auto connection = LWS::Win32::Listen(fWindow.GetWindow(),
                                              [this](const LWS::Win32::PlatformEvent& event)
                                              {
@@ -93,6 +95,8 @@ namespace OIV
     void Viewer::EnableRawMouse()
     {
         // Only the standalone frontend claims process-wide raw input. Hosts retain their own registration.
+        if (!fRawMouseInputActive)
+            return;
         using namespace LInput;
         fRawInputState->rawInput.AddDevice(RawInput::UsagePage::GenericDesktopControls,
                                            RawInput::GenericDesktopControlsUsagePage::Mouse,
@@ -157,13 +161,13 @@ namespace OIV
         }
         if (const auto* motion = std::get_if<LWS::EventMouseMove>(&eventData))
         {
-            // Standalone gestures use raw input, but texel inspection follows normal canvas motion.
-            if (fShell.forwardKey)
+            // Use LWS motion for hosted viewers and when the standalone input setting selects LWS events.
+            if (fShell.forwardKey || !fRawMouseInputActive)
                 fMouseInput->Move(motion->delta);
             UpdateTexelPos();
             return 1;
         }
-        if (fShell.forwardKey)
+        if (fShell.forwardKey || !fRawMouseInputActive)
         {
             if (const auto* wheel = std::get_if<LWS::EventMouseWheel>(&eventData))
             {
@@ -276,10 +280,24 @@ namespace OIV
             fMouseInput->SetButton(button->button, button->pressed, mouseInside);
             return mouseInside || !button->pressed;
         }
-        if (std::holds_alternative<LWS::EventMove>(eventData))
-            fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
-        else if (std::holds_alternative<LWS::EventMouseMove>(eventData))
+        if (const auto* motion = std::get_if<LWS::EventMouseMove>(&eventData))
+        {
+            if (!fRawMouseInputActive)
+                fMouseInput->Move(motion->delta);
             UpdateTexelPos();
+        }
+        else if (std::holds_alternative<LWS::EventMove>(eventData))
+            fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
+        else if (const auto* wheel = std::get_if<LWS::EventMouseWheel>(&eventData))
+        {
+            if (!fRawMouseInputActive)
+            {
+                const auto size = fWindow.GetCanvasWindow().GetClientAreaMetrics().logical;
+                const bool inside = wheel->position.x >= 0 && wheel->position.y >= 0 &&
+                                    wheel->position.x < size.x && wheel->position.y < size.y;
+                fMouseInput->Wheel(wheel->steps(), inside);
+            }
+        }
         else if (std::holds_alternative<LWS::EventPaint>(eventData))
         {
             CompleteInitializationIfReady();

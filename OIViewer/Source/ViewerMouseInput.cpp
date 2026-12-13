@@ -40,7 +40,7 @@ namespace OIV
     void ViewerMouseInput::Move(LWS::Point delta)
     {
         fMultiClick.SetMouseDelta(static_cast<int16_t>(delta.x), static_cast<int16_t>(delta.y));
-        ApplyDecision(fController.Move(delta, fOwner.fContextMenu->IsVisible()));
+        ApplyDecision(fController.Move(delta, fOwner.fWindow.MenuOwnsKeyboard()));
         if (fOwner.fSelectionRect.GetOperation() != SelectionRect::Operation::NoOp)
             fOwner.UpdateSelectionCursor(fOwner.fPlatform.IsKeyPressed(LWS::KeyCode::Alt).value_or(false));
     }
@@ -61,8 +61,7 @@ namespace OIV
             fOwner.CancelSelection();
         if (decision.pointerLock == MouseGestureController::PointerLockChange::Lock)
             std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(true);
-        if (decision.contextMenuTimer == MouseGestureController::TimerChange::Start &&
-            fOwner.fContextMenu->IsSupported())
+        if (decision.contextMenuTimer == MouseGestureController::TimerChange::Start)
             fOwner.fContextMenuTimer.SetInterval(ContextMenuDelayMs);
         if (decision.navigationTimer == MouseGestureController::TimerChange::Start)
             fOwner.fTimerNavigation.SetInterval(fOwner.fQuickBrowseDelay);

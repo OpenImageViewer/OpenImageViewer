@@ -29,9 +29,11 @@ namespace OIV
                 }
         return applied;
     }
-    std::expected<InterfacePreferences, std::string> LoadInterfacePreferences(const std::filesystem::path& path)
+    std::expected<InterfacePreferences, std::string> LoadInterfacePreferences(const std::filesystem::path& path,
+                                                                              bool defaultBorders)
     {
         InterfacePreferences result;
+        result.borders = defaultBorders;
         try
         {
             if (std::filesystem::exists(path))

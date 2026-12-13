@@ -88,6 +88,18 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     const auto added = run(Action::Add);
     INFO(added.message);
     REQUIRE(added.kind == Kind::Completed);
+    const auto iconPath = desktop.root / "Resources/OIViewer.png";
+    std::filesystem::create_directories(iconPath.parent_path());
+    std::ofstream(iconPath) << "test icon";
+    // The real binary sits beside Resources; give the disposable test app the same layout.
+    const auto desktopEntry  = desktop.root / "data/applications/org.openimageviewer.OIViewer.desktop";
+    GKeyFile* desktopKeyFile = g_key_file_new();
+    REQUIRE(g_key_file_load_from_file(desktopKeyFile, desktopEntry.c_str(), G_KEY_FILE_NONE, nullptr));
+    gchar* configuredIcon = g_key_file_get_string(desktopKeyFile, "Desktop Entry", "Icon", nullptr);
+    REQUIRE(configuredIcon != nullptr);
+    CHECK(std::filesystem::path(configuredIcon) == iconPath);
+    g_free(configuredIcon);
+    g_key_file_unref(desktopKeyFile);
     REQUIRE(DefaultApplication("application/octet-stream") == binaryDefault);
     REQUIRE(DefaultApplication("image/png", "org.openimageviewer.OIViewer.desktop") ==
             "org.openimageviewer.OIViewer.desktop");

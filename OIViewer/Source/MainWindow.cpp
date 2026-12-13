@@ -7,7 +7,6 @@
 #include <LWSUI/Primitives.hpp>
 #include <LWSUI/Containers.hpp>
 #ifdef LWS_HAS_WIN32_BACKEND
-    #include <Windows.h>
     #include <LWS/Win32/WindowExtensions.hpp>
 #endif
 #include <LLUtils/StringUtility.h>
@@ -25,46 +24,9 @@ namespace OIV
 {
     namespace
     {
-        constexpr float SidebarMaximumWidth = 260;
-        constexpr float SidebarDividerWidth = 5;
+        constexpr float SidebarMaximumWidth         = 260;
+        constexpr float SidebarDividerWidth         = 5;
         constexpr float DefaultThumbnailPanelHeight = 240;
-
-#ifdef LWS_HAS_WIN32_BACKEND
-        // First-show workaround: temporarily layer and hide the HWND until its custom LWS chrome is painted;
-        // SetVisible restores its opacity and original extended style immediately afterward.
-        bool SetLayeredOpacity(HWND window, BYTE opacity)
-        {
-            return SetLayeredWindowAttributes(window, 0, opacity, LWA_ALPHA) != FALSE;
-        }
-
-        bool SetWindowExtendedStyle(HWND window, LONG_PTR style)
-        {
-            SetLastError(ERROR_SUCCESS);
-            if (SetWindowLongPtrW(window, GWL_EXSTYLE, style) == 0 && GetLastError() != ERROR_SUCCESS)
-                return false;
-            return SetWindowPos(window, nullptr, 0, 0, 0, 0,
-                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
-        }
-
-        bool PrepareLayeredFirstShow(HWND window, LONG_PTR& originalStyle)
-        {
-            SetLastError(ERROR_SUCCESS);
-            originalStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
-            if (originalStyle == 0 && GetLastError() != ERROR_SUCCESS)
-                return false;
-            const bool addedLayeredStyle = (originalStyle & WS_EX_LAYERED) == 0;
-            if (addedLayeredStyle && !SetWindowExtendedStyle(window, originalStyle | WS_EX_LAYERED))
-            {
-                std::ignore = SetWindowExtendedStyle(window, originalStyle);
-                return false;
-            }
-            if (SetLayeredOpacity(window, 0))
-                return true;
-            if (addedLayeredStyle)
-                std::ignore = SetWindowExtendedStyle(window, originalStyle);
-            return false;
-        }
-#endif
 
         // Reserve UI layout space for the native renderer without intercepting image input.
         class CanvasSlot final : public LWSUI::Control
@@ -102,56 +64,10 @@ namespace OIV
         if (result != LWS::Result::Success)
             return result;
 
-        const LWS::Result chromeResult = OnCreate();
-        if (chromeResult != LWS::Result::Success)
-            return chromeResult;
+        const LWS::Result createResult = OnCreate();
+        if (createResult != LWS::Result::Success)
+            return createResult;
         return showAfterCreate ? SetVisible(true) : LWS::Result::Success;
-    }
-
-    LWS::Result MainWindow::SetVisible(bool visible)
-    {
-        const bool showing     = visible && !fWindow.IsVisible();
-        const bool initialShow = showing && !fHasBeenShown;
-#ifdef LWS_HAS_WIN32_BACKEND
-        HWND handle                    = nullptr;
-        LONG_PTR originalExtendedStyle = 0;
-        bool layeredFirstShow          = false;
-        if (initialShow)
-            if (const auto nativeHandle = LWS::Win32::GetHwnd(fWindow); nativeHandle)
-                handle = *nativeHandle;
-        if (handle != nullptr)
-            layeredFirstShow = PrepareLayeredFirstShow(handle, originalExtendedStyle);
-#endif
-        // TODO: This opacity sequence is a workaround to present the entire window in one frame; research a better
-        // way to synchronize its initial presentation. LWS draws the caption and menu into the client surface, so
-        // temporarily keep the first HWND presentation transparent until that surface is painted.
-        if (showing && fChromeHost)
-            fChromeHost->RenderFrameWhileHidden();
-        const LWS::Result result = fWindow.SetVisible(visible);
-        if (result == LWS::Result::Success && showing && fChromeHost)
-            fChromeHost->Update();
-        if (result == LWS::Result::Success && showing && fThumbnailHost)
-            fThumbnailHost->Update();
-#ifdef LWS_HAS_WIN32_BACKEND
-        if (initialShow && handle != nullptr)
-        {
-            if (result == LWS::Result::Success)
-                UpdateWindow(handle);
-            if (layeredFirstShow)
-            {
-                std::ignore = SetLayeredOpacity(handle, 255);
-                if ((originalExtendedStyle & WS_EX_LAYERED) == 0)
-                {
-                    SetWindowExtendedStyle(handle, originalExtendedStyle);
-                    std::ignore = RedrawWindow(handle, nullptr, nullptr,
-                                               RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN | RDW_FRAME);
-                }
-            }
-        }
-#endif
-        if (result == LWS::Result::Success && initialShow)
-            fHasBeenShown = true;
-        return result;
     }
 
     void MainWindow::FitToParent()
@@ -227,7 +143,7 @@ namespace OIV
 
     LWS::Result MainWindow::OnCreate()
     {
-        // The canvas owns image gestures. Passing its mouse hits through to the chrome host
+        // The canvas owns image gestures. Passing its mouse hits through to the main UI host
         // lets the UI's context-menu handling consume right-button presses before panning starts.
         const LWS::WindowConfig canvasConfig{
             .parent   = &fWindow,
@@ -240,9 +156,10 @@ namespace OIV
             return result;
         }
 #ifdef LWS_HAS_WIN32_BACKEND
-        if (fThumbnailWindow.Create({.parent = &fWindow, .position = LWS::Point{0, 0},
-                                     .clientSize = LWS::LogicalSize{1, 1}, .visible = false}) ==
-            LWS::Result::Success)
+        if (fThumbnailWindow.Create({.parent     = &fWindow,
+                                     .position   = LWS::Point{0, 0},
+                                     .clientSize = LWS::LogicalSize{1, 1},
+                                     .visible    = false}) == LWS::Result::Success)
         {
             // The strip has a separate native child window and UI host. Give that HWND keyboard focus
             // when its control receives a mouse press so its logical focus can receive later key events.
@@ -259,13 +176,16 @@ namespace OIV
                 LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState,
                              "Unable to register thumbnail window focus listener");
             fThumbnailInputConnection = std::move(*focusConnection);
-            fThumbnailHost = std::make_unique<LWSUI::UIHost>(fThumbnailWindow);
+            fThumbnailHost            = std::make_unique<LWSUI::UIHost>(fThumbnailWindow);
             fThumbnailHost->SetRedrawOnResize(true);
             std::ignore = fThumbnailHost->SetWindowRenderTarget();
         }
 #endif
-        // The chrome and sidebar share one UI surface. The native canvas remains separate
+        // The custom title bar and sidebar share one UI surface. The native canvas remains separate
         // so repainting controls cannot overwrite the renderer, including in embedded viewers.
+        // The documented history of “chrome” runs from automotive trim through wargaming rules
+        // for decorative extras, though its exact origin is uncertain. This host owns functional
+        // controls too, so name it for its role instead of using that imprecise term.
         LWSUI::Theme theme;
         theme.font.size      = 13;
         theme.menuBarHeight  = 32;
@@ -273,18 +193,13 @@ namespace OIV
         theme.menuRowHeight  = 24;
         theme.menuPadding    = 2;
         theme.menuMaxRows    = 32;
-        fChromeHost          = std::make_unique<LWSUI::UIHost>(fWindow, theme);
+        fMainUiHost          = std::make_unique<LWSUI::UIHost>(fWindow, theme);
         if (!fWindow.GetParent())
         {
-            auto bar = std::make_unique<LWSUI::MenuBar>();
-            bar->SetIcon(fApplicationIcon);
-            bar->SetWindowControls({
-                .minimize            = true,
-                .maximize            = true,
-                .draggable           = true,
-                .requestClose        = requestClose,
-                .doubleClickMaximize = true,
-            });
+            auto bar          = std::make_unique<LWSUI::MenuBar>();
+            auto menuBarTheme = theme;
+            menuBarTheme.font = LWSUI::Theme{}.font;
+            bar->SetStyle(std::move(menuBarTheme));
             auto title               = std::make_unique<LWSUI::Label>();
             title->hitTestVisible    = false;
             title->verticalAlignment = LWSUI::Alignment::Center;
@@ -299,8 +214,8 @@ namespace OIV
             inset->hitTestVisible    = false;
             inset->padding           = {6, 0, 0, 0};
             bar->SetContent(std::move(inset));
-            fChromeHost->SetMainMenu(std::move(bar));
-            auto menuDismissConnection = fChromeHost->RegisterMenuDismissalSurface(fCanvasWindow);
+            fMainUiHost->SetMainMenu(std::move(bar));
+            auto menuDismissConnection = fMainUiHost->RegisterMenuDismissalSurface(fCanvasWindow);
             if (!menuDismissConnection)
                 LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState,
                              "Unable to register canvas as a menu dismissal surface");
@@ -309,9 +224,11 @@ namespace OIV
         auto images   = std::make_unique<ImageControl>();
         fImageControl = images.get();
         images->SetVisible(fShowImageControl);
-        auto split = std::make_unique<LWSUI::SplitPanel>(std::make_unique<CanvasSlot>(fCanvasWindow), std::move(images),
-                                                         LWSUI::Orientation::Horizontal);
-        fSidebarSplit = split.get();
+        auto canvasSlot = std::make_unique<CanvasSlot>(fCanvasWindow);
+        fCanvasSlot     = canvasSlot.get();
+        auto split      = std::make_unique<LWSUI::SplitPanel>(std::move(canvasSlot), std::move(images),
+                                                              LWSUI::Orientation::Horizontal);
+        fSidebarSplit   = split.get();
         split->SetDefaultTrailingSize(fSidebarWidth);
         split->SetMinimumSizes(100, 90);
         split->SetDividerSize(SidebarDividerWidth);
@@ -326,9 +243,9 @@ namespace OIV
         if (fThumbnailHost)
         {
             fThumbnailHost->SetRoot(std::move(thumbnails));
-            auto slot = std::make_unique<CanvasSlot>(fThumbnailWindow);
+            auto slot      = std::make_unique<CanvasSlot>(fThumbnailWindow);
             fThumbnailSlot = slot.get();
-            thumbnailPane = std::move(slot);
+            thumbnailPane  = std::move(slot);
         }
         else
             thumbnailPane = std::move(thumbnails);
@@ -341,13 +258,14 @@ namespace OIV
         auto rootLayout             = std::make_unique<LWSUI::Panel>(std::move(root));
         fRootLayout                 = rootLayout.get();
         rootLayout->paintBackground = false;
-        fChromeHost->SetRoot(std::move(rootLayout));
+        fMainUiHost->SetRoot(std::move(rootLayout));
         fSidebarLayoutConnection = fSidebarSplit->OnEdit.Connect(
             [this](float ratio, LWSUI::EditPhase phase)
             {
                 if (phase == LWSUI::EditPhase::Commit)
                 {
-                    fSidebarWidth = std::max(80.f, (fSidebarSplit->Bounds().width - SidebarDividerWidth) * (1.f - ratio));
+                    fSidebarWidth = std::max(80.f,
+                                             (fSidebarSplit->Bounds().width - SidebarDividerWidth) * (1.f - ratio));
                     LayoutChanged.Raise();
                 }
             });
@@ -356,12 +274,12 @@ namespace OIV
             {
                 if (phase == LWSUI::EditPhase::Commit)
                 {
-                    fThumbnailPanelHeight = std::max(
-                        80.f, (fThumbnailSplit->Bounds().height - SidebarDividerWidth) * (1.f - ratio));
+                    fThumbnailPanelHeight = std::max(80.f, (fThumbnailSplit->Bounds().height - SidebarDividerWidth) *
+                                                               (1.f - ratio));
                     LayoutChanged.Raise();
                 }
             });
-        fChromeHost->SetRedrawOnResize(true);
+        fMainUiHost->SetRedrawOnResize(true);
         SetTitle(fWindow.GetTitle());
         ApplyInterfacePreferences(fInterface);
         UpdateLayout();
@@ -381,28 +299,39 @@ namespace OIV
         RefreshMenu();
     }
 
+    bool MainWindow::ShowCanvasContextMenu(std::vector<LWSUI::MenuItem> items)
+    {
+        if (!fMainUiHost || !fMainUiHost->Root() || !fCanvasSlot)
+            return false;
+        const auto bounds  = fCanvasSlot->Bounds();
+        const auto pointer = fCanvasWindow.GetMousePosition();
+        const LWS::Point anchor{static_cast<int32_t>(std::lround(bounds.x + pointer.x)),
+                                static_cast<int32_t>(std::lround(bounds.y + pointer.y))};
+        // The canvas slot only positions the native canvas and may be hidden by the split layout.
+        return fMainUiHost->ShowContextMenuPopup(*fMainUiHost->Root(), std::move(items), anchor);
+    }
+
     void MainWindow::RefreshMenu()
     {
-        if (fChromeHost && fChromeHost->MainMenu())
-            fChromeHost->MainMenu()->SetItems(fInterface.caption && fInterface.menuBar && fMenuProvider
+        if (fMainUiHost && fMainUiHost->MainMenu())
+            fMainUiHost->MainMenu()->SetItems(fInterface.caption && fInterface.menuBar && fMenuProvider
                                                   ? fMenuProvider()
                                                   : std::vector<LWSUI::MenuBarItem>{});
     }
 
     bool MainWindow::MenuOwnsKeyboard() const
     {
-        return fChromeHost && fChromeHost->HasOpenMenu();
+        return fMainUiHost && fMainUiHost->HasOpenMenu();
     }
 
     LWSUI::Event<void(const LWSUI::Input&, bool&)>& MainWindow::CommandInput()
     {
-        return fChromeHost->OnCommandInput;
+        return fMainUiHost->OnCommandInput;
     }
 
     bool MainWindow::HasKeyboardOverlay() const
     {
-        return fChromeHost &&
-               (fChromeHost->HasOpenMenu() || fChromeHost->HasPopup() || fChromeHost->HasContextMenu());
+        return fMainUiHost && (fMainUiHost->HasOpenMenu() || fMainUiHost->HasPopup() || fMainUiHost->HasContextMenu());
     }
 
     bool MainWindow::DeferShortcutToMenu(LWS::KeyCode key, bool control, bool alt, bool shift) const
@@ -426,13 +355,13 @@ namespace OIV
             return std::ranges::any_of(items, [&](const auto& item)
                                        { return matches(item.label) || self(self, item.submenu); });
         };
-        return std::ranges::any_of(fChromeHost->MainMenu()->Items(), [&](const auto& item)
+        return std::ranges::any_of(fMainUiHost->MainMenu()->Items(), [&](const auto& item)
                                    { return matches(item.label) || inItems(inItems, item.items); });
     }
 
     void MainWindow::PrepareMenu(const LWS::AnyEvent& event)
     {
-        if (!fChromeHost || !fChromeHost->MainMenu() || MenuOwnsKeyboard())
+        if (!fMainUiHost || !fMainUiHost->MainMenu() || MenuOwnsKeyboard())
             return;
         bool refresh = false;
         if (const auto* key = std::get_if<LWS::EventKeyDown>(&event))
@@ -448,7 +377,7 @@ namespace OIV
         }
         else if (const auto* mouse = std::get_if<LWS::EventMouseButton>(&event))
             refresh = mouse->pressed &&
-                      fChromeHost->MainMenu()->Bounds().Contains(float(mouse->position.x), float(mouse->position.y));
+                      fMainUiHost->MainMenu()->Bounds().Contains(float(mouse->position.x), float(mouse->position.y));
         // This listener precedes UIHost: replace definitions before it begins input traversal.
         if (refresh)
             RefreshMenu();
@@ -459,17 +388,18 @@ namespace OIV
         fInterface = preferences;
         if (fWindow.IsCreated() && !fWindow.GetParent())
             UpdateNativeWindowBorders(preferences.borders);
-        if (fChromeHost && fChromeHost->MainMenu())
+        if (fMainUiHost && fMainUiHost->MainMenu())
         {
             // Hiding the caption suppresses the whole title row without changing the menu preference.
             const bool caption = preferences.caption;
-            auto* bar          = fChromeHost->MainMenu();
+            auto* bar          = fMainUiHost->MainMenu();
             bar->SetIcon(caption ? fApplicationIcon : nullptr);
             fTitleLabel->SetVisible(caption);
             bar->SetWindowControls({.minimize            = caption,
                                     .maximize            = caption,
                                     .draggable           = true,
                                     .requestClose        = caption ? requestClose : std::function<void()>{},
+                                    .requestMinimize     = requestMinimize,
                                     .doubleClickMaximize = true});
             RefreshMenu();
         }
@@ -490,19 +420,32 @@ namespace OIV
 
     void MainWindow::UpdateLayout()
     {
-        LWS::LogicalSize canvasSize = fWindow.GetClientAreaMetrics().logical;
-        const bool showChrome       = fChromeHost && fChromeHost->MainMenu() &&
-                                GetWindowMode() == LWS::WindowMode::Windowed && fInterface.caption;
-        const int32_t titleHeight = showChrome ? static_cast<int32_t>(fChromeHost->Style().menuBarHeight) : 0;
-        if (fChromeHost && fChromeHost->MainMenu())
-            fChromeHost->MainMenu()->SetVisible(showChrome);
+        LWS::LogicalSize canvasSize  = fWindow.GetClientAreaMetrics().logical;
+        const bool showTitleBarMenu  = fMainUiHost && fMainUiHost->MainMenu() &&
+                                       GetWindowMode() == LWS::WindowMode::Windowed && fInterface.caption;
+        const int32_t titleBarHeight = showTitleBarMenu ? static_cast<int32_t>(fMainUiHost->Style().menuBarHeight) : 0;
+        if (fMainUiHost && fMainUiHost->MainMenu())
+            fMainUiHost->MainMenu()->SetVisible(showTitleBarMenu);
         UpdateNativeStatusBar(canvasSize);
         const int32_t statusHeight = fWindow.GetClientAreaMetrics().logical.y - canvasSize.y;
-        canvasSize.x               = std::max(canvasSize.x, 1);
-        canvasSize.y               = std::max(canvasSize.y - titleHeight, 1);
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        const bool showClientFrameBorder = fInterface.borders && !fWindow.GetParent() &&
+                                           fWindow.GetWindowMode() == LWS::WindowMode::Windowed &&
+                                           fWindow.GetShowState() == LWS::WindowShowState::Restored;
+        const float borderInset = showClientFrameBorder && fMainUiHost ? fMainUiHost->Style().borderWidth : 0.f;
+#else
+        constexpr float borderInset = 0.f;
+#endif
+        const int32_t topContentInset         = titleBarHeight == 0 ? static_cast<int32_t>(std::ceil(borderInset)) : 0;
+        const int32_t contentWidth            = std::max(canvasSize.x, 1);
+        const int32_t contentHeight           = std::max(canvasSize.y - titleBarHeight, 1);
+        const int32_t contentHeightWithStatus = contentHeight + statusHeight;
+        canvasSize.x = std::max(contentWidth - 2 * static_cast<int32_t>(std::ceil(borderInset)), 1);
+        canvasSize.y = std::max(contentHeight - topContentInset - static_cast<int32_t>(std::ceil(borderInset)), 1);
         if (!fShowImageControl && !fShowThumbnailControl)
             std::ignore = fCanvasWindow.RequestPlacement(
-                {.position = LWS::Point{0, titleHeight}, .clientSize = canvasSize});
+                {.position = LWS::Point{static_cast<int32_t>(std::ceil(borderInset)), titleBarHeight + topContentInset},
+                 .clientSize = canvasSize});
 
         if (fSidebarLayout)
         {
@@ -527,16 +470,17 @@ namespace OIV
             else
                 fSidebarSplit->SetRatio(1.f);
             fSidebarLayout->padding = {};
-            fRootLayout->padding    = {0, 0, 0, float(statusHeight)};
+            fRootLayout->padding    = {borderInset, float(topContentInset), borderInset,
+                                       float(statusHeight) + borderInset};
             // Arrange immediately for hidden/embedded windows as well as normal UI frames.
-            const auto fullSize = LWSUI::Size{float(canvasSize.x), float(canvasSize.y + statusHeight)};
+            const auto fullSize = LWSUI::Size{float(contentWidth), float(contentHeightWithStatus)};
             if (fShowThumbnailControl)
             {
                 fThumbnailSplit->SetMinimumSizes(80.f, 80.f);
                 fThumbnailSplit->SetDividerSize(SidebarDividerWidth);
                 fThumbnailSplit->SetDefaultTrailingSize(fThumbnailPanelHeight);
                 fRootLayout->Measure(fullSize);
-                fRootLayout->Arrange({0, float(titleHeight), fullSize.width, fullSize.height});
+                fRootLayout->Arrange({0, float(titleBarHeight), fullSize.width, fullSize.height});
             }
             else
             {
@@ -544,9 +488,9 @@ namespace OIV
                 fThumbnailSplit->SetDividerSize(0.f);
                 fThumbnailSplit->SetRatio(1.f);
                 fRootLayout->Measure(fullSize);
-                fRootLayout->Arrange({0, float(titleHeight), fullSize.width, fullSize.height});
+                fRootLayout->Arrange({0, float(titleBarHeight), fullSize.width, fullSize.height});
             }
-            fChromeHost->Invalidate(true);
+            fMainUiHost->Invalidate(true);
             if (fThumbnailHost)
                 std::ignore = fThumbnailWindow.SetVisible(fShowThumbnailControl);
         }

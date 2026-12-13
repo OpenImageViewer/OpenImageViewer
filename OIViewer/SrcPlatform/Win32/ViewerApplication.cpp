@@ -7,6 +7,7 @@
 #include <LLUtils/Exception.h>
 #include <LLUtils/PlatformUtility.h>
 #include <OIVAppCore/ViewCommandPolicy.h>
+#include <OIVAppCore/ShellIntegrationHelper.h>
 
 #include <Windows.h>
 
@@ -18,17 +19,78 @@ namespace OIV
 {
     void ViewerApplication::InitializeNotificationIcons()
     {
-        fNotificationIconID = fNativeWindowState->notificationIcons.AddIconResource(IDI_APP_ICON,
-                                                                                    LLUTILS_TEXT("Open Image Viewer"));
+        using Action            = LWS::NotificationIconGroup::NotificationIconAction;
+        using TrayCommand       = NativeWindowState::TrayCommand;
+        auto& native            = *fNativeWindowState;
+        native.notificationMenu = std::make_shared<ContextMenu<TrayCommand>>(fViewer.fWindow.GetWindow());
+        native.notificationMenu->AddItem(LLUTILS_TEXT("Quit"), TrayCommand::Quit);
+        const auto iconId = native.notificationIcons.AddIconResource(IDI_APP_ICON, LLUTILS_TEXT("Open Image Viewer"));
         fNativeWindowState->notificationSubscription =
             fNativeWindowState->notificationIcons.OnNotificationIconEvent.Subscribe(
-                std::bind(&ViewerApplication::OnNotificationIcon, this, std::placeholders::_1));
+                [this, iconId](LWS::NotificationIconGroup::NotificationIconEventArgs args)
+                {
+                    if (fViewer.fIsShuttingDown)
+                        return;
+                    if (args.action == Action::None)
+                    {
+                        LL_EXCEPTION_UNEXPECTED_VALUE;
+                        return;
+                    }
+                    auto& window = fViewer.fWindow.GetWindow();
+                    if (!window.IsVisible() || window.GetShowState() == LWS::WindowShowState::Minimized)
+                    {
+                        std::ignore = fViewer.fWindow.SetVisible(true);
+                        std::ignore = window.RequestShowState(LWS::WindowShowState::Restored);
+                        std::ignore = window.RequestActivation();
+                        return;
+                    }
+                    if (args.action == Action::Select)
+                    {
+                        std::ignore = window.SetVisible(false);
+                        return;
+                    }
+                    if (args.action != Action::ContextMenu)
+                        return;
+
+                    // TrackPopupMenu pumps messages, so keep the menu alive through reentrant shutdown.
+                    const auto menu = fNativeWindowState->notificationMenu;
+                    if (!menu)
+                        return;
+                    const auto rect   = fNativeWindowState->notificationIcons.GetIconRect(iconId);
+                    const auto anchor = ShellIntegrationHelper::TrayContextMenuPosition(rect);
+                    std::ignore       = window.RequestActivation();
+                    const auto* item  = menu->Show(anchor.x, anchor.y, AlignmentHorizontal::Right,
+                                                   AlignmentVertical::Bottom);
+                    if (!fViewer.fIsShuttingDown && item && item->userData == TrayCommand::Quit)
+                    {
+                        Viewer::CommandRequestIntenal request;
+                        request.commandName = "cmd_view_state";
+                        request.args        = "type=quit";
+                        fViewer.ExecuteCommandInternal(request);
+                    }
+                });
     }
 
-    LWS::Rect ViewerApplication::GetNotificationIconRect(LWS::NotificationIconGroup::IconID iconId) const
+    void ViewerApplication::ShutdownNotificationIcons()
     {
-        return fNativeWindowState->notificationIcons.GetIconRect(iconId);
+        if (fNativeWindowState)
+        {
+            fNativeWindowState->notificationSubscription.Unsubscribe();
+            fNativeWindowState->notificationMenu.reset();
+        }
     }
+
+    bool ViewerApplication::CanUseTray() const
+    {
+        return fPlatform.Supports(LWS::PlatformFeature::NotificationIcon).value_or(false);
+    }
+
+    void ViewerApplication::MinimizeViewer()
+    {
+        std::ignore = fViewer.fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized);
+    }
+
+    void ViewerApplication::UpdateTrayViewState(const TrayViewState&) {}
 
     LWS::Handle ViewerApplication::FindTrayBarWindow()
     {

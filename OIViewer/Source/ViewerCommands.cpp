@@ -28,7 +28,6 @@
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
 
-#include "ContextMenu.h"
 #include "Globals.h"
 #include <OIVAppCore/ConfigurationLoader.h>
 #include "CommandRegistry.h"
@@ -506,7 +505,20 @@ namespace OIV
 
     void Viewer::CMD_SetWindowSize(const CommandManager::CommandRequest& request, CommandManager::CommandResult& result)
     {
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
+        const bool leaveFullscreen   = fWindow.GetWindowMode() != LWS::WindowMode::Windowed;
+        const bool unmaximize        = fWindow.GetWindow().GetShowState() != LWS::WindowShowState::Restored;
+        const bool restoreInProgress = fWaylandWindowSizeRequest.IsPending() || leaveFullscreen || unmaximize;
+        fWaylandWindowSizeRequest.Reset();
+#endif
         const WindowSizeDecision decision = GetWindowSizeDecision(request.args);
+
+        if (decision.mode == WindowSizeMode::Windowed && (decision.size.x <= 0 || decision.size.y <= 0))
+        {
+            result.resValue = LLUTILS_TEXT("Unable to determine the display size");
+            return;
+        }
 
         LWS::Result applied = LWS::Result::Success;
         switch (decision.mode)
@@ -515,6 +527,11 @@ namespace OIV
                 applied = fWindow.SetWindowMode(LWS::WindowMode::Fullscreen);
                 break;
             case WindowSizeMode::MultiFullscreen:
+                if (!fPlatform.Supports(LWS::PlatformFeature::MultiMonitorFullscreen).value_or(false))
+                {
+                    result.resValue = LLUTILS_TEXT("Multi-monitor fullscreen is not supported on this platform");
+                    return;
+                }
                 applied = fWindow.SetWindowMode(LWS::WindowMode::FullscreenAllMonitors);
                 break;
             case WindowSizeMode::Maximized:
@@ -524,15 +541,28 @@ namespace OIV
                 applied = fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Maximized);
                 break;
             case WindowSizeMode::Windowed:
+#ifdef LWS_HAS_WAYLAND_BACKEND
+                // Unsetting a mode on an already restored Wayland window can make the compositor
+                // send its previous dimensions back after the client resize.
+                if (leaveFullscreen)
+                    applied = fWindow.SetWindowMode(LWS::WindowMode::Windowed);
+                if (applied == LWS::Result::Success && unmaximize)
+                    applied = fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Restored);
+#else
                 applied = fWindow.SetWindowMode(LWS::WindowMode::Windowed);
                 if (applied == LWS::Result::Success)
                     applied = fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Restored);
+#endif
                 if (applied == LWS::Result::Success)
                     applied = fWindow.GetWindow().RequestPlacement(
                         {.position   = fPlatform.Supports(LWS::PlatformFeature::AbsoluteWindowPosition).value_or(false)
                                            ? std::optional(decision.position)
                                            : std::nullopt,
                          .clientSize = LWS::LogicalSize{decision.size.x, decision.size.y}});
+#ifdef LWS_HAS_WAYLAND_BACKEND
+                if (applied == LWS::Result::Success && restoreInProgress)
+                    fWaylandWindowSizeRequest.Set({decision.size.x, decision.size.y});
+#endif
                 break;
             case WindowSizeMode::None:
                 break;
@@ -540,6 +570,7 @@ namespace OIV
 
         if (applied != LWS::Result::Success)
             LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "The requested window mode is unavailable");
+        NotifyTrayViewStateChanged();
         result.resValue = LLUtils::StringUtility::ToNativeString(request.displayName);
     }
 
@@ -595,10 +626,10 @@ namespace OIV
         using namespace std;
         string type = request.args.GetArgValue("type");
 
-        if (type == "recyclebin")
-            DeleteOpenedFile(false);
-        else if (type == "permanently")
-            DeleteOpenedFile(true);
+        if (IsOpenedImageIsAFile() && type == "recyclebin")
+            DeleteFile(GetOpenedFileName(), false);
+        else if (IsOpenedImageIsAFile() && type == "permanently")
+            DeleteFile(GetOpenedFileName(), true);
 
         result.resValue = LLUtils::StringUtility::ToNativeString(request.displayName);
     }

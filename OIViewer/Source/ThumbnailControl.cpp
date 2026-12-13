@@ -56,11 +56,33 @@ namespace OIV
     {
         SetTileMetrics({ItemWidth, ItemHeight}, Gap, 3);
         SetContextMenuProvider(
-            [this](LWSUI::Control&, const LWSUI::ContextMenuRequest&)
+            [this](LWSUI::Control&, const LWSUI::ContextMenuRequest& request)
             {
-                return std::vector<LWSUI::ContextMenuItem>{
-                    {.label  = "Open thumbnails in a separate window",
-                     .action = [this](LWSUI::Control&) { PopOutRequested.Raise(); }}};
+                if (const auto index = ItemIndexAtPosition(request.x, request.y); index && *index < fFiles.size())
+                {
+                    if (fFileContextMenuProvider)
+                    {
+                        auto items = fFileContextMenuProvider(fFiles[*index]);
+                        if (!items.empty())
+                            items.push_back(LWSUI::ContextMenuItem::Separator());
+                        items.push_back(LWSUI::ContextMenuItem{
+                            .label = "Open thumbnails in a separate window",
+                            .action = [this](LWSUI::Control&)
+                            {
+                                if (Host())
+                                    Host()->Post(Handle(), [this](LWSUI::Control&) { PopOutRequested.Raise(); });
+                            }});
+                        return items;
+                    }
+                    return std::vector<LWSUI::ContextMenuItem>{};
+                }
+                return std::vector<LWSUI::ContextMenuItem>{LWSUI::ContextMenuItem{
+                    .label = "Open thumbnails in a separate window",
+                    .action = [this](LWSUI::Control&)
+                    {
+                        if (Host())
+                            Host()->Post(Handle(), [this](LWSUI::Control&) { PopOutRequested.Raise(); });
+                    }}};
             });
         fItemActivatedConnection = ItemActivated.Connect(
             [this](size_t index)

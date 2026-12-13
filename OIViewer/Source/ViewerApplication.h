@@ -4,7 +4,7 @@
 #include "UI/AboutForm.h"
 #include "UI/FileAssociationPrompt.h"
 #include <OIVAppCore/FileAssociationSession.h>
-#include <LWS/NotificationIconGroup.hpp>
+#include <string>
 #include <thread>
 namespace OIV
 {
@@ -38,11 +38,13 @@ namespace OIV
         void StartResize(IMCodec::ImageSharedPtr source, LLUtils::RectI32 bounds, ViewerImage opened,
                          uint64_t generation, ImageResizeRequest request);
         void InitializeNotificationIcons();
-        [[nodiscard]] LWS::Rect GetNotificationIconRect(LWS::NotificationIconGroup::IconID iconId) const;
+        void ShutdownNotificationIcons();
+        bool CanUseTray() const;
+        void MinimizeViewer();
+        void UpdateTrayViewState(const TrayViewState& state);
         void CloseApplication(bool closeToTray);
         void ProcessTopMost();
         void SetTopMostUserMesage();
-        void OnNotificationIcon(LWS::NotificationIconGroup::NotificationIconEventArgs args);
         struct NativeWindowState;
         LWS::PlatformContext& fPlatform;
         const UserDirectories& fUserDirectories;
@@ -50,8 +52,6 @@ namespace OIV
         std::unique_ptr<FileAssociationSession> fFileAssociations;
         uint64_t fAssociationRequestId{};
         std::unique_ptr<NativeWindowState> fNativeWindowState;
-        LWS::NotificationIconGroup::IconID fNotificationIconID;
-        std::unique_ptr<ContextMenu<int>> fNotificationContextMenu;
         int fTopMostCounter = 0;
         LWS::Timer fTimerTopMostRetention;
         Viewer fViewer;

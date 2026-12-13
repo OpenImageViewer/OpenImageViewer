@@ -35,7 +35,6 @@
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
 
-#include "ContextMenu.h"
 #include "Globals.h"
 #include <OIVAppCore/ConfigurationLoader.h>
 #include "CommandRegistry.h"
@@ -420,18 +419,28 @@ namespace OIV
     void Viewer::OnContextMenuTimer()
     {
         fContextMenuTimer.SetInterval(0);
-        const auto pos  = fPlatform.GetMousePosition().value_or(LWS::Point{});
-        auto chosenItem = fContextMenu->Show(pos.x - 16, pos.y + -16, AlignmentHorizontal::Center,
-                                             AlignmentVertical::Center);
         fMouseInput->Cancel();
-
-        if (chosenItem != nullptr)
+        const auto* image = fSession.fImageState.GetOpenedImage();
+        const bool isFile = image != nullptr && image->source == ImageSource::File;
+        const auto command = [this](std::string label, std::string commandName, std::string args = {},
+                                    bool enabled = true)
         {
-            CommandRequestIntenal request;
-            request.commandName = chosenItem->userData.command;
-            request.args        = chosenItem->userData.args;
-            ExecuteCommandInternal(request);
-        }
+            LWSUI::MenuItem item;
+            item.label = std::move(label);
+            item.enabled = enabled;
+            item.action = [this, commandName = std::move(commandName), args = std::move(args)]
+            {
+                CommandRequestIntenal request;
+                request.commandName = commandName;
+                request.args = args;
+                ExecuteCommandInternal(request);
+            };
+            return item;
+        };
+        fWindow.ShowCanvasContextMenu({command("Open", "cmd_open_file"),
+                                       command("Open containing folder", "cmd_shell", "cmd=containingFolder", isFile),
+                                       command("Open in new window", "cmd_shell", "cmd=newWindow"),
+                                       command("Quit", "cmd_view_state", "type=quit")});
     }
 
     void Viewer::ApplyEditorSetting(const std::string& key, const std::string& value)
@@ -495,6 +504,11 @@ namespace OIV
                 fWindow.GetThumbnailControl().SetViewportPadding(fThumbnailPadding);
                 if (fThumbnailPopoutControl)
                     fThumbnailPopoutControl->SetViewportPadding(fThumbnailPadding);
+                break;
+            case AppSettingsPolicy::ActionType::WindowsMouseInputSource:
+#ifdef LWS_HAS_WIN32_BACKEND
+                fUseRawMouseInput = action.boolValue;
+#endif
                 break;
             case AppSettingsPolicy::ActionType::ThumbnailCache:
                 if (fSession.fImageResidencyCache)

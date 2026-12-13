@@ -23,7 +23,21 @@ TEST_CASE("Interface preferences preserve unrelated settings and reject corrupt 
     const auto path = folder / "Settings.json";
     REQUIRE(OIV::LoadInterfacePreferences(path));
     CHECK(*OIV::LoadInterfacePreferences(path) == OIV::InterfacePreferences{});
+    REQUIRE(OIV::LoadInterfacePreferences(path, false));
+    CHECK_FALSE(OIV::LoadInterfacePreferences(path, false)->borders);
     REQUIRE(OIV::SaveInterfacePreferences(path, {}));
+    {
+        std::ofstream file(path);
+        file << R"({"unrelated":42,"viewsettings":{"other":true,"interface":{"showcaption":false}}})";
+    }
+    REQUIRE(OIV::LoadInterfacePreferences(path, false));
+    CHECK_FALSE(OIV::LoadInterfacePreferences(path, false)->borders);
+    {
+        std::ofstream file(path);
+        file << R"({"viewsettings":{"interface":{"showborders":true}}})";
+    }
+    REQUIRE(OIV::LoadInterfacePreferences(path, false));
+    CHECK(OIV::LoadInterfacePreferences(path, false)->borders);
     {
         std::ofstream file(path);
         file << R"({"unrelated":42,"viewsettings":{"other":true,"interface":{"showcaption":false}}})";

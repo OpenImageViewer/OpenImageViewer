@@ -1,4 +1,5 @@
 #include "FileAssociations.h"
+#include "DesktopIdentity.h"
 
 #include <gio/gdesktopappinfo.h>
 #include <glib/gstdio.h>
@@ -12,7 +13,7 @@ namespace OIV::Linux
 {
     namespace
     {
-        constexpr char DesktopId[] = "org.openimageviewer.OIViewer.desktop";
+        const std::string DesktopId = std::string(Linux::WaylandAppId) + ".desktop";
         using KeyFile              = std::unique_ptr<GKeyFile, decltype(&g_key_file_unref)>;
         using AppInfo              = std::unique_ptr<GAppInfo, decltype(&g_object_unref)>;
         using String               = std::unique_ptr<char, decltype(&g_free)>;
@@ -64,7 +65,7 @@ namespace OIV::Linux
             if (application != nullptr)
             {
                 const bool isViewer = G_IS_DESKTOP_APP_INFO(application) &&
-                                      g_strcmp0(g_app_info_get_id(application), DesktopId) == 0;
+                                      g_strcmp0(g_app_info_get_id(application), DesktopId.c_str()) == 0;
                 const String command(isViewer
                                          ? g_desktop_app_info_get_string(G_DESKTOP_APP_INFO(application), "TryExec")
                                          : g_strdup(g_app_info_get_executable(application)),
@@ -129,11 +130,13 @@ namespace OIV::Linux
                 return {Kind::ActionFailed,
                         "Could not create the desktop application directory: " + filesystemError.message()};
             const KeyFile desktop(g_key_file_new(), &g_key_file_unref);
+            const auto iconPath =
+                (std::filesystem::path(executable).parent_path() / "Resources" / "OIViewer.png").string();
             g_key_file_set_string(desktop.get(), "Desktop Entry", "Type", "Application");
             g_key_file_set_string(desktop.get(), "Desktop Entry", "Name", "Open Image Viewer");
             g_key_file_set_string(desktop.get(), "Desktop Entry", "Exec", DesktopCommand(executable).c_str());
             g_key_file_set_string(desktop.get(), "Desktop Entry", "TryExec", executable.c_str());
-            g_key_file_set_string(desktop.get(), "Desktop Entry", "Icon", "image-x-generic");
+            g_key_file_set_string(desktop.get(), "Desktop Entry", "Icon", iconPath.c_str());
             g_key_file_set_boolean(desktop.get(), "Desktop Entry", "Terminal", FALSE);
             auto registeredTypes = types;
             // Keep the desktop registration usable for untouched types during selective changes.
@@ -179,7 +182,7 @@ namespace OIV::Linux
                 return {Kind::Completed, {}};
             const AppInfo current(g_app_info_get_default_for_type(type.c_str(), FALSE), &g_object_unref);
             const char* currentId = current ? g_app_info_get_id(current.get()) : nullptr;
-            const bool isViewer   = g_strcmp0(currentId, DesktopId) == 0;
+            const bool isViewer   = g_strcmp0(currentId, DesktopId.c_str()) == 0;
             if (action == FileAssociationAction::Add)
             {
                 if (!isViewer)

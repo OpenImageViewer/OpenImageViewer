@@ -63,23 +63,28 @@ namespace
 
 namespace OIV
 {
-    void Viewer::DeleteOpenedFile(bool permanently)
+    void Viewer::DeleteFile(const LLUtils::native_string_type& fileNameToRemove, bool permanently)
     {
-        const auto fileNameToRemove = GetOpenedFileName();
-        GFile* file                 = g_file_new_for_path(fileNameToRemove.c_str());
-        GError* error               = nullptr;
-        fRequestedFileForRemoval    = fileNameToRemove;
-        const gboolean removed      = permanently ? g_file_delete(file, nullptr, &error)
-                                                  : g_file_trash(file, nullptr, &error);
+        if (fileNameToRemove.empty())
+            return;
+
+        GFile* file                  = g_file_new_for_path(fileNameToRemove.c_str());
+        GError* error                = nullptr;
+        const bool removesOpenedFile = fileNameToRemove == GetOpenedFileName();
+        if (removesOpenedFile)
+            fRequestedFileForRemoval = fileNameToRemove;
+        const gboolean removed = permanently ? g_file_delete(file, nullptr, &error)
+                                             : g_file_trash(file, nullptr, &error);
         g_object_unref(file);
 
-        if (removed != FALSE)
+        if (removed != FALSE && removesOpenedFile)
         {
             ProcessRemovalOfOpenedFile(fileNameToRemove);
         }
-        else
+        else if (removed == FALSE)
         {
-            fRequestedFileForRemoval.clear();
+            if (removesOpenedFile)
+                fRequestedFileForRemoval.clear();
             std::string message = permanently ? "Unable to delete file" : "Unable to move file to trash";
             if (error != nullptr)
             {

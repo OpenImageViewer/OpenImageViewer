@@ -1,4 +1,5 @@
 #pragma once
+#include "WindowPlacement.h"
 #include <LWSSettings/SettingsEditor.hpp>
 #include <OIVAppCore/FileAssociationModel.h>
 #include <set>
@@ -30,9 +31,9 @@ namespace OIV
         using Apply = std::function<void(const std::string&, const LWSSettings::Value&)>;
         SettingsController(LWS::PlatformContext& platform, std::filesystem::path resources,
                            std::filesystem::path settings, Apply apply, std::set<std::string> extensions = {},
-                           std::filesystem::path associationDirectory = {},
-                           LWS::WindowPlacement windowPlacement = {{}, {640, 520}}, double positionScale = 1.0,
-                           std::function<void(const LWS::WindowPlacement&, double)> placementChanged = {});
+                           std::filesystem::path associationDirectory                        = {},
+                           SavedWindowPlacement windowPlacement                              = {{}, {640, 520}},
+                           std::function<void(const SavedWindowPlacement&)> placementChanged = {});
         LWSSettings::Status Show(LWS::Window* owner = nullptr, std::string_view target = {});
         void ApplyPending(const Apply& apply) const;
         void SetMainWindowMinimized(bool minimized);
@@ -43,9 +44,8 @@ namespace OIV
         void UpdateWindowPlacement(LWS::Window& window);
         std::filesystem::path fTemplate;
         std::filesystem::path fSettings;
-        LWS::WindowPlacement fWindowPlacement{{}, {640, 520}};
-        double fWindowPositionScale = 1.0;
-        std::function<void(const LWS::WindowPlacement&, double)> fPlacementChanged;
+        SavedWindowPlacement fWindowPlacement;
+        std::function<void(const SavedWindowPlacement&)> fPlacementChanged;
         SettingsProfile fProfile;
         Apply fApply;
         bool fLoaded = false;

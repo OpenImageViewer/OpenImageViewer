@@ -28,7 +28,6 @@
 #include "LabelManager.h"
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
-#include "ContextMenu.h"
 #include <OIVAppCore/AppSettingsPolicy.h>
 #include <OIVAppCore/SequencerPolicy.h>
 #include <OIVAppCore/FolderFileList.h>
@@ -48,6 +47,9 @@
 
 #include "ViewerShell.h"
 #include "ViewerResources.h"
+#ifdef LWS_HAS_WAYLAND_BACKEND
+    #include "WaylandWindowSizeRequest.h"
+#endif
 #include <ImageLoader.h>
 #include <ImageCodec.h>
 #include <OIVAppCore/ViewerCompletion.h>
@@ -170,10 +172,10 @@ namespace OIV
         friend class ViewerApplication;
 
 #ifdef LWS_HAS_WIN32_BACKEND
-        static constexpr LWS::WindowStyle WindowChromeStyles = LWS::WindowStyle::ResizableBorder |
+        static constexpr LWS::WindowStyle WindowFrameStyles = LWS::WindowStyle::ResizableBorder |
                                                                LWS::WindowStyle::CaptionlessMaximizeButton;
 #else
-        static constexpr LWS::WindowStyle WindowChromeStyles = LWS::WindowStyle::ResizableBorder;
+        static constexpr LWS::WindowStyle WindowFrameStyles = LWS::WindowStyle::ResizableBorder;
 #endif
 
         struct CommandRequestIntenal
@@ -207,6 +209,7 @@ namespace OIV
         void CMD_About(const CommandManager::CommandRequest&, CommandManager::CommandResult&);
         void AddPlatformKeyBindings(const ConfigurationLoader::KeyBindingList& bindings);
         void OnMonitorChanged(const LWS::MonitorDesc& monitor);
+        void NotifyTrayViewStateChanged() const;
         void PerformRefresh();
         void UpdateMainRenderImages();
         void PresentPreparedFrame();
@@ -258,6 +261,7 @@ namespace OIV
         void OpenThumbnailPopout();
         void UpdateThumbnailPopoutSnapping();
         void QueueWindowLayoutSave();
+        void UpdateMainWindowLayout();
         void SaveWindowLayout();
         void ResetWindowLayout();
         void RestoreThumbnailPopoutIfReady();
@@ -319,7 +323,8 @@ namespace OIV
         OperationResult CropVisibleImage();
         OperationResult CutSelectedArea();
         void UnloadOpenedImaged();
-        void DeleteOpenedFile(bool permanently);
+        void DeleteFile(const LLUtils::native_string_type& fileName, bool permanently);
+        void ConfigureThumbnailContextMenu(ThumbnailControl& control);
         void RefreshImage();
         void DisplayOpenedFileName();
         void UpdateExposure();
@@ -389,6 +394,9 @@ namespace OIV
         uint32_t fRefreshRateTimes1000 = 60'000;
         LWS::MonitorDesc fCurrentMonitorProperties{};
         MonitorProvider fMonitorProvider;
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        WaylandWindowSizeRequest fWaylandWindowSizeRequest;
+#endif
 #pragma endregion FrameLimiter
         MainWindow fWindow;
         // Native rendering stops before window teardown. Presentations release before their renderer owner.
@@ -418,6 +426,10 @@ namespace OIV
             void operator()(RawInputState* state) const noexcept;
         };
         std::unique_ptr<RawInputState, RawInputStateDeleter> fRawInputState;
+#ifdef LWS_HAS_WIN32_BACKEND
+        bool fUseRawMouseInput = true;
+        bool fRawMouseInputActive{};
+#endif
 
         // Independent autoscroll overlay released before renderer shutdown.
         std::optional<RenderImage> fAutoScrollAnchor;
@@ -453,7 +465,8 @@ namespace OIV
         // Residency completions identify the source path. Keep the folder index beside that key for direct lookup;
         // the index is revalidated against the active folder because folder replacement clears this map.
         std::map<LLUtils::native_string_type, size_t> fThumbnailTasks;
-        // TODO(memory): Measure repeated file edits first; weak ownership needs batched cleanup and dock/popout reuse tests.
+        // TODO(memory): Measure repeated file edits first; weak ownership needs batched cleanup and dock/popout reuse
+        // tests.
         std::map<ImageResidencyCacheValue, LWS::BitmapSharedPtr, std::owner_less<ImageResidencyCacheValue>>
             fThumbnailBitmaps;
         LWS::Window fThumbnailPopoutWindow;
@@ -539,13 +552,6 @@ namespace OIV
         LLUtils::Event<void()>::Subscription fThumbnailPopOutSubscription;
         LWSUI::Event<void()>::Connection fLayoutChangedConnection;
 
-        struct MenuItemData
-        {
-            std::string command;
-            std::string args;
-        };
-
-        std::unique_ptr<ContextMenu<MenuItemData>> fContextMenu;
         std::unique_ptr<ViewerMouseInput> fMouseInput;
         LWS::Timer fContextMenuTimer;
         LWS::Timer fSequencerTimer;

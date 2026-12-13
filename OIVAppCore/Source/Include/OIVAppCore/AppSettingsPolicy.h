@@ -76,6 +76,7 @@ namespace OIV
             DeletedFileRemovalMode,
             FileReloadMode,
             ReloadSettingsFileIfChanged,
+            WindowsMouseInputSource,
             DefaultSortMode,
             SortDirection,
             BackgroundColor,

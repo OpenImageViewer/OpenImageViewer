@@ -25,7 +25,6 @@
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
 
-#include "ContextMenu.h"
 #include "Globals.h"
 #include <OIVAppCore/ConfigurationLoader.h>
 #include "CommandRegistry.h"
@@ -146,7 +145,10 @@ namespace OIV
                                                                      : LWS::WindowMode::Fullscreen)
                                                   : LWS::WindowMode::Windowed;
         if (fWindow.SetWindowMode(requestedMode) == LWS::Result::Success)
+        {
             Center();
+            NotifyTrayViewStateChanged();
+        }
         fRefreshOperation.End();
     }
 
@@ -162,6 +164,7 @@ namespace OIV
         {
             fSession.fSlideshowPolicy.SetEnabled(enabled);
             fTimerSlideShow.SetInterval(fSession.fSlideshowPolicy.GetTimerIntervalMs());
+            NotifyTrayViewStateChanged();
         }
     }
 
@@ -177,6 +180,15 @@ namespace OIV
     {
         fSession.fIsGridEnabled = !fSession.fIsGridEnabled;
         UpdateRenderViewParams();
+        NotifyTrayViewStateChanged();
+    }
+
+    void Viewer::NotifyTrayViewStateChanged() const
+    {
+        if (fShell.trayViewStateChanged)
+            fShell.trayViewStateChanged({.gridEnabled = fSession.fIsGridEnabled,
+                                         .fullScreen = fWindow.GetWindowMode() != LWS::WindowMode::Windowed,
+                                         .slideShow = GetSlideShowEnabled()});
     }
 
     void Viewer::UpdateRenderViewParams()

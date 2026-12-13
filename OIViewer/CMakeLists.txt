@@ -190,11 +190,18 @@ elseif(OIV_BUILD_TYPE EQUAL 0)
 else()
     set(OIV_APPLICATION_ICON OIVIconRelease.ico)
 endif()
+string(REGEX REPLACE "\\.ico$" ".png" OIV_APPLICATION_ICON_PNG "${OIV_APPLICATION_ICON}")
 add_custom_command(TARGET ${TargetName} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${TargetName}>/Resources
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/AppIcons/${OIV_APPLICATION_ICON}
         $<TARGET_FILE_DIR:${TargetName}>/Resources/OIViewer.ico)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_custom_command(TARGET ${TargetName} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/AppIcons/${OIV_APPLICATION_ICON_PNG}
+            $<TARGET_FILE_DIR:${TargetName}>/Resources/OIViewer.png)
+endif()
 
 add_custom_command(TARGET ${TargetName} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

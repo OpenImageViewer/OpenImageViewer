@@ -43,9 +43,9 @@ namespace OIV
 
     WindowSizeDecision Viewer::GetWindowSizeDecision(const CommandManager::CommandArgs& args) const
     {
-        const auto& workRect             = fCurrentMonitorProperties.workRect;
-        const auto workAreaTopLeft       = workRect.GetCorner(LLUtils::TopLeft);
-        const auto workAreaBottomRight   = workRect.GetCorner(LLUtils::BottomRight);
+        const auto& bounds               = fCurrentMonitorProperties.monitorRect;
+        const auto workAreaTopLeft       = bounds.GetCorner(LLUtils::TopLeft);
+        const auto workAreaBottomRight   = bounds.GetCorner(LLUtils::BottomRight);
         const WindowWorkingArea workArea = {.left   = workAreaTopLeft.x,
                                             .top    = workAreaTopLeft.y,
                                             .right  = workAreaBottomRight.x,
