@@ -1,5 +1,6 @@
 {
   "system": {
+    "windowsmouseinputsource": "rawinput",
     "reloadsettingsfileifchanged": true
   },
   "filesystem": {
