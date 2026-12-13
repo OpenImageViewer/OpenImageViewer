@@ -200,15 +200,6 @@ namespace OIV
             auto menuBarTheme = theme;
             menuBarTheme.font = LWSUI::Theme{}.font;
             bar->SetStyle(std::move(menuBarTheme));
-            bar->SetIcon(fApplicationIcon);
-            bar->SetWindowControls({
-                .minimize            = true,
-                .maximize            = true,
-                .draggable           = true,
-                .requestClose        = requestClose,
-                .requestMinimize     = requestMinimize,
-                .doubleClickMaximize = true,
-            });
             auto title               = std::make_unique<LWSUI::Label>();
             title->hitTestVisible    = false;
             title->verticalAlignment = LWSUI::Alignment::Center;
@@ -408,6 +399,7 @@ namespace OIV
                                     .maximize            = caption,
                                     .draggable           = true,
                                     .requestClose        = caption ? requestClose : std::function<void()>{},
+                                    .requestMinimize     = requestMinimize,
                                     .doubleClickMaximize = true});
             RefreshMenu();
         }

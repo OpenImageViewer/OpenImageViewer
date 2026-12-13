@@ -73,6 +73,8 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
             }
             return items;
         });
+    unsigned minimizeRequests{};
+    window.requestMinimize = [&] { ++minimizeRequests; };
     REQUIRE(window.Create({.clientSize = LWS::LogicalSize{640, 480},
                            .styles     = LWS::WindowStyle::ResizableBorder |
                                          LWS::WindowStyle::CaptionlessMaximizeButton}) == LWS::Result::Success);
@@ -199,6 +201,9 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
     clickTitleButton(1);
     CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Maximized);
     clickTitleButton(1);
+    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Restored);
+    clickTitleButton(2);
+    CHECK(minimizeRequests == 1);
     CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Restored);
     clickTitleButton(0);
     CHECK(closeRequests == 1);
