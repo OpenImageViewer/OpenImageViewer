@@ -322,7 +322,8 @@ namespace OIV
         OperationResult CropVisibleImage();
         OperationResult CutSelectedArea();
         void UnloadOpenedImaged();
-        void DeleteOpenedFile(bool permanently);
+        void DeleteFile(const LLUtils::native_string_type& fileName, bool permanently);
+        void ConfigureThumbnailContextMenu(ThumbnailControl& control);
         void RefreshImage();
         void DisplayOpenedFileName();
         void UpdateExposure();
@@ -424,6 +425,10 @@ namespace OIV
             void operator()(RawInputState* state) const noexcept;
         };
         std::unique_ptr<RawInputState, RawInputStateDeleter> fRawInputState;
+#ifdef LWS_HAS_WIN32_BACKEND
+        bool fUseRawMouseInput = true;
+        bool fRawMouseInputActive{};
+#endif
 
         // Independent autoscroll overlay released before renderer shutdown.
         std::optional<RenderImage> fAutoScrollAnchor;

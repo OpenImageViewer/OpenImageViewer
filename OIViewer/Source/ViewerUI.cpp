@@ -505,6 +505,11 @@ namespace OIV
                 if (fThumbnailPopoutControl)
                     fThumbnailPopoutControl->SetViewportPadding(fThumbnailPadding);
                 break;
+            case AppSettingsPolicy::ActionType::WindowsMouseInputSource:
+#ifdef LWS_HAS_WIN32_BACKEND
+                fUseRawMouseInput = action.boolValue;
+#endif
+                break;
             case AppSettingsPolicy::ActionType::ThumbnailCache:
                 if (fSession.fImageResidencyCache)
                     fSession.fImageResidencyCache->SetThumbnailDiskCacheEnabled(action.boolValue);

@@ -496,6 +496,7 @@ namespace OIV
                 if (!fThumbnailPopoutWindow.IsVisible())
                     UpdateThumbnailRequests(viewport);
             });
+        ConfigureThumbnailContextMenu(fWindow.GetThumbnailControl());
         fThumbnailScaleSubscription = fWindow.GetThumbnailControl().DisplayScaleChanged.Subscribe(
             [this](float scale)
             {

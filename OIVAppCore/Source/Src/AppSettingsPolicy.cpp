@@ -102,6 +102,16 @@ namespace OIV
 
         if (key == LLUTILS_TEXT("viewsettings/maxzoom"))
             return {ActionType::MaxZoom, ParseFloat(value)};
+        if (key == LLUTILS_TEXT("system/windowsmouseinputsource"))
+        {
+            Action action;
+            if (value == LLUTILS_TEXT("rawinput") || value == LLUTILS_TEXT("lws"))
+            {
+                action.type = ActionType::WindowsMouseInputSource;
+                action.boolValue = value == LLUTILS_TEXT("rawinput");
+            }
+            return action;
+        }
         if (key == LLUTILS_TEXT("viewsettings/imagemargins/x"))
             return {ActionType::ImageMarginX, ParseFloat(value)};
         if (key == LLUTILS_TEXT("viewsettings/imagemargins/y"))

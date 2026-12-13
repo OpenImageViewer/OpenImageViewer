@@ -950,6 +950,53 @@ namespace OIV
             fThumbnailPopoutControl->SetDisplayZoomRange(minimum, maximum);
     }
 
+    void Viewer::ConfigureThumbnailContextMenu(ThumbnailControl& control)
+    {
+        control.SetFileContextMenuProvider(
+            [this](const LLUtils::native_string_type& path)
+            {
+                const auto copyText =
+                    [this](const LLUtils::native_char_type* text, const LLUtils::native_string_type& value)
+                {
+                    if (fClipboardHelper.SetClipboardText(fWindow.GetWindow(), value.c_str()) !=
+                        LWS::ClipboardResult::Success)
+                        SetUserMessage(LLUtils::native_string_type(text));
+                };
+                const auto action = [](std::string label, std::function<void()> execute)
+                {
+                    return LWSUI::ContextMenuItem{.label  = std::move(label),
+                                                  .action = [execute = std::move(execute)](LWSUI::Control&)
+                                                  { execute(); }};
+                };
+                const auto copyFileName      = action("Copy file name",
+                                                      [path, copyText]
+                                                      {
+                                                     copyText(LLUTILS_TEXT("Unable to copy file name"),
+                                                              std::filesystem::path(path).filename().native());
+                                                      });
+                const auto copyFullPath      = action("Copy full path", [path, copyText]
+                                                      { copyText(LLUTILS_TEXT("Unable to copy full path"), path); });
+                const auto moveToRecycleBin  = action("Move to Recycle Bin", [this, path] { DeleteFile(path, false); });
+                const auto deletePermanently = action("Delete Permanently", [this, path] { DeleteFile(path, true); });
+                const auto revealInExplorer  = action(
+                    "Open in File Explorer",
+                    [this, path]
+                    {
+                        CommandManager::CommandRequest request{.displayName = "Open in File Explorer",
+                                                               .commandName = "cmd_shell",
+                                                               .args        = CommandManager::CommandArgs::FromString(
+                                                                   "cmd=containingFolder")};
+                        const auto result = ShellCommandHandler::Execute(request, path, nullptr);
+                        if (result != LLUtils::StringUtility::ToNativeString(request.displayName))
+                            SetUserMessage(result);
+                    });
+                return std::vector<LWSUI::ContextMenuItem>{
+                    copyFileName,     copyFullPath,      LWSUI::ContextMenuItem::Separator(),
+                    moveToRecycleBin, deletePermanently, LWSUI::ContextMenuItem::Separator(),
+                    revealInExplorer};
+            });
+    }
+
     void Viewer::OpenThumbnailPopout()
     {
         if (!fThumbnailPopoutWindow.IsCreated())
@@ -1025,8 +1072,7 @@ namespace OIV
                                                      });
             auto control            = std::make_unique<ThumbnailControl>();
             fThumbnailPopoutControl = control.get();
-            fThumbnailPopoutControl->SetContextMenuProvider([](LWSUI::Control&, const LWSUI::ContextMenuRequest&)
-                                                            { return std::vector<LWSUI::ContextMenuItem>{}; });
+            ConfigureThumbnailContextMenu(*fThumbnailPopoutControl);
             fThumbnailPopoutControl->SetViewportPadding(fThumbnailPadding);
             fThumbnailPopoutControl->SetAlphaBlending(fThumbnailAlphaBlending);
             fThumbnailPopoutControl->SetSmoothScroll(fThumbnailSmoothScroll);

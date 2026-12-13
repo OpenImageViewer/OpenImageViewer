@@ -7,6 +7,17 @@
       "label": "System",
       "children": [
         {
+          "type": "combo",
+          "id": "system/windowsmouseinputsource",
+          "label": "Mouse input source (Windows only)",
+          "description": "On Windows, choose Raw Input or LWS window events. Linux always uses LWS window events. Changes take effect after restarting OIViewer.",
+          "default": "rawinput",
+          "options": [
+            { "label": "Raw Input", "value": "rawinput" },
+            { "label": "LWS window events", "value": "lws" }
+          ]
+        },
+        {
           "type": "checkbox",
           "id": "system/reloadsettingsfileifchanged",
           "label": "Reload settings file when changed",

@@ -626,10 +626,10 @@ namespace OIV
         using namespace std;
         string type = request.args.GetArgValue("type");
 
-        if (type == "recyclebin")
-            DeleteOpenedFile(false);
-        else if (type == "permanently")
-            DeleteOpenedFile(true);
+        if (IsOpenedImageIsAFile() && type == "recyclebin")
+            DeleteFile(GetOpenedFileName(), false);
+        else if (IsOpenedImageIsAFile() && type == "permanently")
+            DeleteFile(GetOpenedFileName(), true);
 
         result.resValue = LLUtils::StringUtility::ToNativeString(request.displayName);
     }

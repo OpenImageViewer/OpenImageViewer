@@ -5,6 +5,7 @@
 #include <LWSUI/TileView.hpp>
 #include <LLUtils/Event.h>
 #include <LLUtils/StringDefs.h>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -62,6 +63,14 @@ namespace OIV
 
         friend class Viewer;
 
+        using FileContextMenuProvider =
+            std::function<std::vector<LWSUI::ContextMenuItem>(const LLUtils::native_string_type&)>;
+
+        void SetFileContextMenuProvider(FileContextMenuProvider provider)
+        {
+            fFileContextMenuProvider = std::move(provider);
+        }
+
         void DispatchProfileScrollBarInput(double value, bool begin, bool end);
         void DispatchProfileWheelInput(float steps);
         void ShowZoomOverlay();
@@ -76,6 +85,7 @@ namespace OIV
             LWS::BitmapSharedPtr bitmap;
         };
         std::vector<LLUtils::native_string_type> fFiles;
+        FileContextMenuProvider fFileContextMenuProvider;
         std::vector<std::string> fDisplayNames;
         std::vector<LWS::BitmapSharedPtr> fBitmaps;
         std::vector<LWS::BitmapSharedPtr> fOpaqueBitmaps;
