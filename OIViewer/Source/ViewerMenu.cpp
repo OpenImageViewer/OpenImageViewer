@@ -23,8 +23,10 @@ namespace OIV
             .grid                 = fSession.fIsGridEnabled,
             .slideshow            = GetSlideShowEnabled(),
             .canMultiFullscreen   = fPlatform.Supports(LWS::PlatformFeature::MultiMonitorFullscreen).value_or(false),
-            .canTray = bool(fShell.close) && fPlatform.Supports(LWS::PlatformFeature::NotificationIcon).value_or(false),
-            .canResize   = bool(fShell.showResizeForm),
+            .canTray   = bool(fShell.close) &&
+                         (fShell.canTray ? fShell.canTray()
+                                         : fPlatform.Supports(LWS::PlatformFeature::NotificationIcon).value_or(false)),
+            .canResize = bool(fShell.showResizeForm),
             .canSettings = bool(fShell.showSettings),
             .canAbout    = bool(fShell.showAbout),
             .sort        = fSession.fFileSorter.GetSortType(),

@@ -33,7 +33,6 @@
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
 
-#include "ContextMenu.h"
 #include "Globals.h"
 #include "WindowPlacement.h"
 #include <OIVAppCore/ConfigurationLoader.h>
@@ -96,10 +95,17 @@ namespace OIV
                                 });
         }
 
-        // Creating chrome and restoring status-bar visibility can request a redraw.
+        // Creating the custom title bar and menus and restoring status-bar visibility can request a redraw.
         // Defer those requests until the renderer and its label resources are initialized.
         fRefreshOperation.Begin();
-        fWindow.requestClose               = [this] { CloseApplication(false); };
+        fWindow.requestClose    = [this] { CloseApplication(false); };
+        fWindow.requestMinimize = [this]
+        {
+            if (fShell.minimize)
+                fShell.minimize();
+            else
+                std::ignore = fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized);
+        };
         fLayout                            = LoadViewerLayout(fLayoutFile);
         fDefaultMainClientSize             = windowConfig.clientSize;
         fShowSubImagePanel                 = fLayout.sidebarVisible;
@@ -117,7 +123,13 @@ namespace OIV
                                                                : LWS::WindowShowState::Restored;
             fHasRestoredMainPosition   = fLayout.mainPosition.has_value();
         }
-        if (auto preferences = LoadInterfacePreferences(fSettingsFile))
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        constexpr bool defaultBordersVisible = false;
+#else
+        constexpr bool defaultBordersVisible = true;
+#endif
+        fInterface.borders = defaultBordersVisible;
+        if (auto preferences = LoadInterfacePreferences(fSettingsFile, defaultBordersVisible))
             fInterface = *preferences;
         fShowThumbnailPanel = fInterface.thumbnailPanel;
         fWindow.ApplyInterfacePreferences(fInterface);
@@ -137,9 +149,8 @@ namespace OIV
 #ifdef LWS_HAS_WIN32_BACKEND
         if (fLayout.mainPosition)
         {
-            fHasRestoredMainPosition =
-                RestoreWindowPlacement(fWindow.GetWindow(), {.position = fLayout.mainPosition},
-                                       fLayout.mainPositionScale) == LWS::Result::Success;
+            fHasRestoredMainPosition = RestoreWindowPlacement(fWindow.GetWindow(), {.position = fLayout.mainPosition},
+                                                              fLayout.mainPositionScale) == LWS::Result::Success;
         }
 #endif
         if (fLayout.mainPosition && !IsWindowAtLeastHalfVisibleOnWorkArea(fWindow.GetWindow()))
@@ -173,6 +184,16 @@ namespace OIV
         auto windowConnection = fWindow.GetWindow().Listen(
             [this](const LWS::AnyEvent& eventData)
             {
+                if (std::holds_alternative<LWS::EventMonitorConfigurationChanged>(eventData))
+                    fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
+#ifdef LWS_HAS_WAYLAND_BACKEND
+                if (const auto* sizeEvent = std::get_if<LWS::EventClientAreaSizeChanged>(&eventData))
+                {
+                    if (const auto requested = fWaylandWindowSizeRequest.OnClientAreaSizeChanged(
+                            fWindow.GetWindowMode(), fWindow.GetWindow().GetShowState(), sizeEvent->size.logical))
+                        std::ignore = fWindow.GetWindow().RequestPlacement({.clientSize = *requested});
+                }
+#endif
                 if (std::holds_alternative<LWS::EventWindowDestroying>(eventData))
                 {
                     SaveWindowLayout();
@@ -205,7 +226,7 @@ namespace OIV
                         fThumbnailPopoutStateBeforeMainMinimize.reset();
                         std::ignore = RestoreWindowPlacement(
                             fThumbnailPopoutWindow,
-                            LWS::WindowPlacementRequest{.position = fLayout.thumbnailPosition,
+                            LWS::WindowPlacementRequest{.position   = fLayout.thumbnailPosition,
                                                         .clientSize = fLayout.thumbnailClientSize},
                             fLayout.thumbnailPositionScale);
                         std::ignore = fThumbnailPopoutWindow.RequestShowState(restoreState);
@@ -268,7 +289,7 @@ namespace OIV
         fMessageManager = std::make_unique<MessageManager>(fWindow.GetWindow(), &fLabelManager, 5,
                                                            MakeSafeCallback([this]() { fRefreshOperation.Queue(); }));
 
-        // The chrome host paints the full main surface, so avoid clearing its prepared first frame.
+        // The main UI host paints the full main surface, so avoid clearing its prepared first frame.
         std::ignore = fWindow.GetWindow().SetEraseBackground(false);
 
 #ifdef LWS_HAS_WIN32_BACKEND
@@ -411,7 +432,7 @@ namespace OIV
                 const auto& fileList = fSession.fBrowseSessionController->GetFolderFileList();
                 bool foundFile       = JumpFiles(1) || (fSession.fSlideshowPolicy.ShouldWrap(fileList.GetCurrentIndex(),
                                                                                              fileList.GetSize()) &&
-                                                        JumpFiles(FolderFileList::IndexStart));
+                                                  JumpFiles(FolderFileList::IndexStart));
 
                 SetSlideShowEnabled(foundFile);
             }));
@@ -535,22 +556,6 @@ namespace OIV
 
         std::ignore = fContextMenuTimer.SetTargetWindow(&fWindow.GetWindow());
         fContextMenuTimer.SetCallback(MakeSafeCallback([this]() { OnContextMenuTimer(); }));
-        fContextMenu = std::make_unique<ContextMenu<MenuItemData>>(fWindow.GetWindow());
-
-        fContextMenu->AddItem(LLUTILS_TEXT("Open"), MenuItemData{"cmd_open_file", ""});
-        fContextMenu->AddItem(LLUTILS_TEXT("Open containing folder"),
-                              MenuItemData{"cmd_shell", "cmd=containingFolder"});
-        fContextMenu->AddItem(LLUTILS_TEXT("Open in new window"), MenuItemData{"cmd_shell", "cmd=newWindow"});
-        fContextMenu->AddItem(LLUTILS_TEXT("Open in photoshop"), MenuItemData{"cmd_shell", "cmd=openPhotoshop"});
-        fContextMenu->AddItem(LLUTILS_TEXT("Quit"), MenuItemData{"cmd_view_state", "type=quit"});
-
-        fContextMenu->EnableItem(LLUTILS_TEXT("Open containing folder"),
-                                 fSession.fImageState.GetOpenedImage() != nullptr &&
-                                     fSession.fImageState.GetOpenedImage()->source == ImageSource::File);
-        fContextMenu->EnableItem(LLUTILS_TEXT("Open in photoshop"),
-                                 fSession.fImageState.GetOpenedImage() != nullptr &&
-                                     fSession.fImageState.GetOpenedImage()->source == ImageSource::File);
-
         InitializeRawInput();
 
         if (fSession.fPendingFolderLoad.empty() == false)

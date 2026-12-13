@@ -6,7 +6,7 @@
 
 namespace OIV
 {
-    // Transitional shim until LWS reports monitor changes for a window directly.
+    // Polls the window's current monitor when viewer operations need refreshed metrics.
     class MonitorProvider
     {
       public:

@@ -19,7 +19,8 @@ namespace OIV
           fTimerTopMostRetention(platform),
           fViewer(platform, fSession, directories, ResolveViewerResources(directories),
                   {
-                      .created = [this]
+                      .created =
+                          [this]
                       {
                           if (!fViewer.fHasRestoredMainPosition)
                               std::ignore = fViewer.fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor);
@@ -29,10 +30,10 @@ namespace OIV
                       {
 #ifdef LWS_HAS_WIN32_BACKEND
                           fViewer.EnableRawMouse();
-#endif
-                          InitializeNotificationIcons();
                           fNotificationContextMenu = std::make_unique<ContextMenu<int>>(fViewer.fWindow.GetWindow());
                           fNotificationContextMenu->AddItem(LLUTILS_TEXT("Quit"), int{});
+#endif
+                          InitializeNotificationIcons();
                           std::ignore = fTimerTopMostRetention.SetTargetWindow(&fViewer.fWindow.GetWindow());
                           fTimerTopMostRetention.SetCallback(fViewer.MakeSafeCallback([this] { ProcessTopMost(); }));
                           StartFileAssociationOperation(FileAssociationAction::Check);
@@ -48,10 +49,23 @@ namespace OIV
 #ifdef LWS_HAS_WIN32_BACKEND
                           if (fNativeWindowState)
                               fNativeWindowState->notificationSubscription.Unsubscribe();
-#endif
                           fNotificationContextMenu.reset();
+#endif
                       },
-                      .close        = [this](bool tray) { CloseApplication(tray); },
+                      .close = [this](bool tray) { CloseApplication(tray); },
+                      .minimize =
+                          [this]
+                      {
+#ifdef OIVIEWER_PLATFORM_LINUX
+                          if (fNativeWindowState && fNativeWindowState->notificationItem &&
+                              fNativeWindowState->notificationItem->IsAvailable())
+                          {
+                              std::ignore = fViewer.fWindow.SetVisible(false);
+                              return;
+                          }
+#endif
+                          std::ignore = fViewer.fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized);
+                      },
                       .destroyed    = [this] { fPlatform.RequestQuit(); },
                       .showSettings = [this] { ShowSettings(); },
                       .settingsReloaded =
@@ -72,6 +86,26 @@ namespace OIV
                               SetTopMostUserMesage();
                               fTimerTopMostRetention.SetInterval(1000);
                           }
+                      },
+                      .canTray =
+                          [this]
+                      {
+#ifdef OIVIEWER_PLATFORM_LINUX
+                          return fNativeWindowState && fNativeWindowState->notificationItem &&
+                                 fNativeWindowState->notificationItem->IsAvailable();
+#else
+                          return fPlatform.Supports(LWS::PlatformFeature::NotificationIcon).value_or(false);
+#endif
+                      },
+                      .trayViewStateChanged =
+                          [this](const TrayViewState& state)
+                      {
+#ifdef OIVIEWER_PLATFORM_LINUX
+                          if (fNativeWindowState && fNativeWindowState->notificationItem)
+                              fNativeWindowState->notificationItem->UpdateViewState(state);
+#else
+                          static_cast<void>(state);
+#endif
                       },
                       .showResizeForm = [this] { ShowResizeForm(); },
                       .showAbout =
@@ -107,6 +141,11 @@ namespace OIV
     ViewerApplication::~ViewerApplication()
     {
         fResizeLifetime.reset();
+        fTrayLifetime.reset();
+#ifdef OIVIEWER_PLATFORM_LINUX
+        if (fNativeWindowState)
+            fNativeWindowState->notificationItem.reset();
+#endif
         if (fResizeWorker.joinable())
             fResizeWorker.join();
         fAssociationPrompt.reset();
@@ -137,9 +176,9 @@ namespace OIV
                 fViewer.fLayout.settingsPositionScale,
                 [this](const LWS::WindowPlacement& placement, double positionScale)
                 {
-                    auto& layout = fViewer.fLayout;
-                    layout.settingsPosition = placement.position;
-                    layout.settingsClientSize = placement.clientSize;
+                    auto& layout                 = fViewer.fLayout;
+                    layout.settingsPosition      = placement.position;
+                    layout.settingsClientSize    = placement.clientSize;
                     layout.settingsPositionScale = positionScale;
                     fViewer.QueueWindowLayoutSave();
                 });
@@ -233,7 +272,7 @@ namespace OIV
             {
                 input.originalBounds = bounds;
                 input.onResize       = [this, source = std::move(source), bounds, opened = *opened,
-                                        generation = fSession.Image().GetSourceGeneration()](ImageResizeRequest request)
+                                  generation = fSession.Image().GetSourceGeneration()](ImageResizeRequest request)
                 { StartResize(source, bounds, opened, generation, request); };
             }
         }
@@ -358,7 +397,7 @@ namespace OIV
         }
         return {
             .clientSize         = initialClientSize,
-            .styles             = LWS::WindowStyleFlags(Viewer::WindowChromeStyles),
+            .styles             = LWS::WindowStyleFlags(Viewer::WindowFrameStyles),
             .backgroundColor    = LLUtils::Color(45, 45, 48),
             .dragAndDropEnabled = fPlatform.Supports(LWS::PlatformFeature::DragAndDrop).value_or(false),
         };

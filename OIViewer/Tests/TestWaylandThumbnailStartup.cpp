@@ -1,0 +1,89 @@
+#if defined(LWS_HAS_WAYLAND_BACKEND)
+    #include <catch2/catch_test_macros.hpp>
+
+    #include "UI/InterfacePreferences.h"
+    #include "Viewer.h"
+    #include "ViewerResources.h"
+    #include <LWS/Timer.hpp>
+    #include <OIVAppCore/UserStorage.h>
+    #include <OIVAppCore/ViewerSession.h>
+
+    #include <chrono>
+    #include <cstdlib>
+    #include <filesystem>
+    #include <string>
+    #include <unistd.h>
+    #include <utility>
+
+namespace
+{
+    struct TemporaryProfile
+    {
+        std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     ("oiv-wayland-thumbnail-test-" + std::to_string(getpid()));
+
+        ~TemporaryProfile()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    };
+}  // namespace
+
+TEST_CASE("Wayland thumbnails render on startup without scrolling", "[oiviewer][wayland][integration][thumbnail]")
+{
+    if (!std::getenv("OIV_RUN_WAYLAND_INTEGRATION_TESTS"))
+        SKIP("Set OIV_RUN_WAYLAND_INTEGRATION_TESTS=1 to open a real Wayland viewer window");
+    if (!std::getenv("WAYLAND_DISPLAY") || !std::getenv("XDG_RUNTIME_DIR"))
+        SKIP("Wayland display is not available");
+
+    LWS::PlatformContext platform;
+    REQUIRE(platform.Init({.backend = LWS::BackendId::Wayland}) == LWS::Result::Success);
+
+    TemporaryProfile profile;
+    const OIV::UserDirectories directories{.config = profile.path / "config",
+                                           .state  = profile.path / "state",
+                                           .cache  = profile.path / "cache"};
+    const auto resources = std::filesystem::path(OIV_TEST_CONFIGURATION_DIR).parent_path();
+    const auto settings  = directories.InitializeSettings(resources / "Configuration" / "Settings.json");
+    OIV::InterfacePreferences preferences;
+    preferences.thumbnailPanel = true;
+    REQUIRE(OIV::SaveInterfacePreferences(settings, preferences));
+
+    const auto folder = profile.path / "images";
+    std::filesystem::create_directories(folder);
+    for (int index = 0; index < 3; ++index)
+        std::filesystem::copy_file(resources / "resize-picture.png",
+                                   folder / ("image-" + std::to_string(index) + ".png"));
+
+    auto watcher = OIV::CreateViewerFileWatcher();
+    OIV::ViewerSession session(
+        std::move(watcher), [&platform](std::move_only_function<void()> task)
+        { return platform.PostTask(std::move(task)) == LWS::Result::Success; }, directories.cache / "Thumbnails");
+    {
+        OIV::Viewer viewer(platform, session, directories, OIV::ResolveViewerResources(directories), {});
+        REQUIRE_NOTHROW(viewer.Init(folder.native(), {.renderer = OIV::RendererType::OpenGL},
+                                    {.clientSize = {800, 600}, .visible = true}));
+
+        bool thumbnailReady{};
+        bool timedOut{};
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        LWS::Timer poll(platform);
+        REQUIRE(poll.SetTargetWindow(&viewer.GetWindow().GetWindow()) == LWS::Result::Success);
+        poll.SetCallback(
+            [&]
+            {
+                const auto& thumbnails = viewer.GetWindow().GetThumbnailControl();
+                thumbnailReady         = thumbnails.Files().size() == 3 && thumbnails.HasThumbnail(0);
+                timedOut               = std::chrono::steady_clock::now() >= deadline;
+                if (thumbnailReady || timedOut)
+                    platform.RequestQuit();
+            });
+        poll.SetInterval(50);
+        CHECK(platform.RunMessageLoop() == LWS::LoopResult::Quit);
+        CHECK(thumbnailReady);
+        CHECK_FALSE(timedOut);
+    }
+    CHECK(platform.Shutdown() == LWS::Result::Success);
+}
+#endif

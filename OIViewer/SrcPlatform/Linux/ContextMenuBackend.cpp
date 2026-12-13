@@ -6,7 +6,6 @@ namespace OIV::detail
 {
     struct ContextMenuBackend::NativeState
     {
-        bool visible = false;
     };
 
     ContextMenuBackend::ContextMenuBackend([[maybe_unused]] LWS::Window& window)
@@ -32,7 +31,7 @@ namespace OIV::detail
 
     bool ContextMenuBackend::IsVisible() const
     {
-        return fNativeState->visible;
+        return false;
     }
 
     bool ContextMenuBackend::IsSupported() const

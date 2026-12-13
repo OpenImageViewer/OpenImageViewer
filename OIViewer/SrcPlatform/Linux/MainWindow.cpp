@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "DesktopIdentity.h"
 
 #include <LWS/Platform.hpp>
 #include <LWS/Wayland/WindowExtensions.hpp>
@@ -7,7 +8,9 @@
 #include "ImageBitmap.h"
 #include <ImageLoader.h>
 #include <ImageUtil/ImageUtil.h>
+#include <cstdint>
 #include <exception>
+#include <utility>
 
 namespace OIV
 {
@@ -34,6 +37,22 @@ namespace OIV
         return fWindow.Destroy();
     }
 
+    LWS::Result MainWindow::SetVisible(bool visible)
+    {
+        const bool showing     = visible && !fWindow.IsVisible();
+        const bool initialShow = showing && !fHasBeenShown;
+        if (showing && fMainUiHost)
+            fMainUiHost->RenderFrameWhileHidden();
+        const LWS::Result result = fWindow.SetVisible(visible);
+        if (result == LWS::Result::Success && showing && fMainUiHost)
+            fMainUiHost->Update();
+        if (result == LWS::Result::Success && showing && fThumbnailHost)
+            fThumbnailHost->Update();
+        if (result == LWS::Result::Success && initialShow)
+            fHasBeenShown = true;
+        return result;
+    }
+
     LWS::WindowMode MainWindow::GetWindowMode() const
     {
         return fWindow.GetWindowMode();
@@ -47,7 +66,8 @@ namespace OIV
     }
     void MainWindow::SetApplicationIcon()
     {
-        std::ignore = LWS::Wayland::SetAppId(fWindow, "io.github.openimageviewer.OpenImageViewer");
+        // Wayland uses the desktop entry ID to associate this toplevel with its launcher and taskbar icon.
+        std::ignore = LWS::Wayland::SetAppId(fWindow, Linux::WaylandAppId);
         try
         {
             IMCodec::ImageLoader loader;
@@ -56,10 +76,33 @@ namespace OIV
                               IMCodec::PluginTraverseMode::AnyFileType, image) == IMCodec::ImageResult::Success &&
                 image)
             {
+                // ICO decodes to a container of size variants; convert its largest raster rather than the empty
+                // container node.
+                const auto numSubImages = image->GetNumSubImages();
+                if (numSubImages != 0)
+                {
+                    auto largestImage = image->GetSubImage(0);
+                    auto largestArea  = static_cast<uint64_t>(largestImage->GetWidth()) * largestImage->GetHeight();
+                    for (uint32_t index = 1; index < numSubImages; ++index)
+                    {
+                        auto candidate  = image->GetSubImage(static_cast<uint16_t>(index));
+                        const auto area = static_cast<uint64_t>(candidate->GetWidth()) * candidate->GetHeight();
+                        if (area > largestArea)
+                        {
+                            largestImage = std::move(candidate);
+                            largestArea  = area;
+                        }
+                    }
+                    image = std::move(largestImage);
+                }
                 image = IMUtil::ImageUtil::ConvertImageWithNormalization(image, IMCodec::TexelFormat::I_B8_G8_R8_A8,
                                                                          false);
                 if (image)
+                {
                     fApplicationIcon = std::make_shared<LWS::Bitmap>(MakeBgraBitmapView(*image));
+                    if (const auto icon = LWS::WindowIcon::FromBitmap(fApplicationIcon->GetBuffer()); icon.has_value())
+                        std::ignore = fWindow.SetWindowIcon(*icon);
+                }
             }
         }
         catch (const std::exception&)
@@ -69,10 +112,12 @@ namespace OIV
     }
     void MainWindow::UpdateNativeWindowBorders(bool visible)
     {
-        const auto styles = LWS::WindowStyleFlags(visible ? LWS::WindowStyle::ResizableBorder
-                                                          : LWS::WindowStyle::NoStyle);
-        if (fWindow.GetWindowStyles() != styles)
-            std::ignore = fWindow.SetWindowStyles(styles);
+        // Border visibility is client presentation; keep Wayland's resize hit zones enabled either way.
+        const auto styles = fWindow.GetWindowStyles();
+        if ((styles & LWS::WindowStyle::ResizableBorder) == LWS::WindowStyle::NoStyle)
+            std::ignore = fWindow.SetWindowStyles(styles | LWS::WindowStyle::ResizableBorder);
+        if (fMainUiHost)
+            fMainUiHost->SetClientFrameBorderVisible(visible);
     }
 
     void MainWindow::UpdateNativeStatusBar([[maybe_unused]] LWS::LogicalSize& canvasSize) {}
@@ -85,7 +130,8 @@ namespace OIV
     bool MainWindow::HandleWindowEvent(const LWS::AnyEvent& eventData)
     {
         PrepareMenu(eventData);
-        if (std::holds_alternative<LWS::EventClientAreaSizeChanged>(eventData))
+        if (std::holds_alternative<LWS::EventClientAreaSizeChanged>(eventData) ||
+            std::holds_alternative<LWS::EventShowStateChanged>(eventData))
             UpdateLayout();
         return false;
     }
@@ -94,6 +140,6 @@ namespace OIV
 
     bool MainWindow::GetIsTrayWindow([[maybe_unused]] LWS::Handle windowHandle)
     {
-        LL_EXCEPTION_NOT_IMPLEMENT("Tray-window properties are not implemented on Linux");
+        return false;
     }
 }  // namespace OIV

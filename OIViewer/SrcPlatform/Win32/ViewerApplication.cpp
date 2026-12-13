@@ -22,7 +22,9 @@ namespace OIV
                                                                                     LLUTILS_TEXT("Open Image Viewer"));
         fNativeWindowState->notificationSubscription =
             fNativeWindowState->notificationIcons.OnNotificationIconEvent.Subscribe(
-                std::bind(&ViewerApplication::OnNotificationIcon, this, std::placeholders::_1));
+                [this](LWS::NotificationIconGroup::NotificationIconEventArgs args) {
+                    OnNotificationIcon(args);
+                });
     }
 
     LWS::Rect ViewerApplication::GetNotificationIconRect(LWS::NotificationIconGroup::IconID iconId) const

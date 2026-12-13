@@ -39,7 +39,6 @@ else()
         target_sources(tests_oiviewer PRIVATE ../SrcPlatform/Win32/ContextMenuBackend.cpp)
     elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(tests_oiviewer PRIVATE
-            ../SrcPlatform/Linux/ContextMenuBackend.cpp
             ../SrcPlatform/Linux/LinuxKeyBindings.cpp
         )
     endif()
@@ -87,6 +86,17 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(GIOUnix REQUIRED IMPORTED_TARGET gio-unix-2.0)
     endif()
+    add_executable(tests_status_notifier
+        Linux/TestStatusNotifierItem.cpp
+        Linux/TestTrayWindowLifecycle.cpp
+    )
+    target_include_directories(tests_status_notifier PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../SrcPlatform/Linux")
+    target_compile_definitions(tests_status_notifier PRIVATE
+        OIV_TEST_RESOURCE_DIR="$<TARGET_FILE_DIR:OIViewer>/Resources"
+    )
+    target_link_libraries(tests_status_notifier PRIVATE Catch2::Catch2WithMain PkgConfig::GIOUnix oivviewer)
+    add_test(NAME oiviewer.status_notifier COMMAND tests_status_notifier --reporter compact)
+
     pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
     add_executable(tests_file_associations
         Linux/FileAssociationTests.cpp

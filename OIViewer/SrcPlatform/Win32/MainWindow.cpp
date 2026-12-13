@@ -18,6 +18,39 @@ namespace OIV
 {
     namespace
     {
+        bool SetLayeredOpacity(HWND window, BYTE opacity)
+        {
+            return SetLayeredWindowAttributes(window, 0, opacity, LWA_ALPHA) != FALSE;
+        }
+
+        bool SetWindowExtendedStyle(HWND window, LONG_PTR style)
+        {
+            SetLastError(ERROR_SUCCESS);
+            if (SetWindowLongPtrW(window, GWL_EXSTYLE, style) == 0 && GetLastError() != ERROR_SUCCESS)
+                return false;
+            return SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+        }
+
+        bool PrepareLayeredFirstShow(HWND window, LONG_PTR& originalStyle)
+        {
+            SetLastError(ERROR_SUCCESS);
+            originalStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            if (originalStyle == 0 && GetLastError() != ERROR_SUCCESS)
+                return false;
+            const bool addedLayeredStyle = (originalStyle & WS_EX_LAYERED) == 0;
+            if (addedLayeredStyle && !SetWindowExtendedStyle(window, originalStyle | WS_EX_LAYERED))
+            {
+                std::ignore = SetWindowExtendedStyle(window, originalStyle);
+                return false;
+            }
+            if (SetLayeredOpacity(window, 0))
+                return true;
+            if (addedLayeredStyle)
+                std::ignore = SetWindowExtendedStyle(window, originalStyle);
+            return false;
+        }
+
         struct IconResources
         {
             ~IconResources()
@@ -59,6 +92,47 @@ namespace OIV
     LWS::Result MainWindow::Destroy()
     {
         return fNativeState->hosted ? fNativeState->hosted->Destroy() : fWindow.Destroy();
+    }
+
+    LWS::Result MainWindow::SetVisible(bool visible)
+    {
+        const bool showing     = visible && !fWindow.IsVisible();
+        const bool initialShow = showing && !fHasBeenShown;
+        HWND handle{};
+        LONG_PTR originalExtendedStyle{};
+        bool layeredFirstShow{};
+        if (initialShow)
+            if (const auto nativeHandle = LWS::Win32::GetHwnd(fWindow); nativeHandle)
+                handle = *nativeHandle;
+        if (handle != nullptr)
+            layeredFirstShow = PrepareLayeredFirstShow(handle, originalExtendedStyle);
+
+        // Keep the first HWND presentation transparent until the client-painted title bar is ready.
+        if (showing && fMainUiHost)
+            fMainUiHost->RenderFrameWhileHidden();
+        const LWS::Result result = fWindow.SetVisible(visible);
+        if (result == LWS::Result::Success && showing && fMainUiHost)
+            fMainUiHost->Update();
+        if (result == LWS::Result::Success && showing && fThumbnailHost)
+            fThumbnailHost->Update();
+        if (initialShow && handle != nullptr)
+        {
+            if (result == LWS::Result::Success)
+                UpdateWindow(handle);
+            if (layeredFirstShow)
+            {
+                std::ignore = SetLayeredOpacity(handle, 255);
+                if ((originalExtendedStyle & WS_EX_LAYERED) == 0)
+                {
+                    SetWindowExtendedStyle(handle, originalExtendedStyle);
+                    std::ignore = RedrawWindow(handle, nullptr, nullptr,
+                                               RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN | RDW_FRAME);
+                }
+            }
+        }
+        if (result == LWS::Result::Success && initialShow)
+            fHasBeenShown = true;
+        return result;
     }
     LWS::WindowMode MainWindow::GetWindowMode() const
     {

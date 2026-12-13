@@ -9,7 +9,7 @@
     #include <Windows.h>
     #include <tuple>
 
-TEST_CASE("Canvas layout follows the child's new monitor DPI", "[oiviewer][chrome][dpi]")
+TEST_CASE("Canvas layout follows the child's new monitor DPI", "[oiviewer][title-bar][dpi]")
 {
     REQUIRE(LWS::Win32::BootstrapProcess() == LWS::Result::Success);
     LWS::PlatformContext platform;
@@ -46,7 +46,7 @@ TEST_CASE("Canvas layout follows the child's new monitor DPI", "[oiviewer][chrom
     }
 }
 
-TEST_CASE("Viewer title replaces the native caption without covering the canvas", "[oiviewer][chrome]")
+TEST_CASE("Viewer title replaces the native caption without covering the canvas", "[oiviewer][title-bar]")
 {
     REQUIRE(LWS::Win32::BootstrapProcess() == LWS::Result::Success);
     LWS::PlatformContext platform;
@@ -205,7 +205,7 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
     CHECK(window.GetWindow().IsCreated());
     REQUIRE(window.Destroy() == LWS::Result::Success);
 }
-TEST_CASE("View dropdown shows all rows with compact spacing", "[oiviewer][menus][chrome]")
+TEST_CASE("View dropdown shows all rows with compact spacing", "[oiviewer][menus][title-bar]")
 {
     REQUIRE(LWS::Win32::BootstrapProcess() == LWS::Result::Success);
     LWS::PlatformContext platform;

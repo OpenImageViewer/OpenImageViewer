@@ -191,7 +191,7 @@ TEST_CASE("Session color counting rejects a stale source and completes the curre
     #ifdef _WIN32
         #include <LWS/Win32/Platform.hpp>
         #include <LWS/Win32/WindowExtensions.hpp>
-TEST_CASE("Viewer completes startup for saved chrome visibility", "[session][renderer][startup][input]")
+TEST_CASE("Viewer completes startup for saved title-bar visibility", "[session][renderer][startup][input]")
 {
     const bool caption = GENERATE(false, true);
     const bool borders = GENERATE(false, true);

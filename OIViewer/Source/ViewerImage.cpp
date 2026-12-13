@@ -38,7 +38,6 @@
 #include "VirtualStatusBar.h"
 #include "MonitorProvider.h"
 
-#include "ContextMenu.h"
 #include "Globals.h"
 #include "WindowPlacement.h"
 #include <OIVAppCore/ConfigurationLoader.h>
@@ -278,11 +277,11 @@ namespace OIV
         fSession.OpenImage(oivImage);
         const auto& openedFile = GetOpenedFileName();
         auto& thumbnailControl = fWindow.GetThumbnailControl();
-        bool selectedByIndex = false;
+        bool selectedByIndex   = false;
         if (fSession.fBrowseSessionController && !openedFile.empty())
         {
             const auto& fileList = fSession.fBrowseSessionController->GetFolderFileList();
-            const auto index = fileList.GetCurrentIndex();
+            const auto index     = fileList.GetCurrentIndex();
             if (fileList.IsIndexValid(index))
             {
                 const auto selectedIndex = static_cast<size_t>(index);
@@ -316,12 +315,6 @@ namespace OIV
         fWindow.SetShowImageControl(fShowSubImagePanel && IsSubImagesVisible());
         UnloadWelcomeMessage();
         DisplayOpenedFileName();
-
-        if (fContextMenu != nullptr)
-        {
-            fContextMenu->EnableItem(LLUTILS_TEXT("Open containing folder"), oivImage.source == ImageSource::File);
-            fContextMenu->EnableItem(LLUTILS_TEXT("Open in photoshop"), oivImage.source == ImageSource::File);
-        }
 
         fRefreshOperation.End();
         fFileDisplayTimer.Stop();
@@ -564,6 +557,8 @@ namespace OIV
             selectActiveThumbnail();
             UpdateThumbnailPanelVisibility();
             RestoreThumbnailPopoutIfReady();
+            // A refresh may leave the viewport unchanged, so it must not depend on another scroll event to start work.
+            UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
             return;
         }
         const auto previousFiles = fWindow.GetThumbnailControl().Files();
@@ -591,6 +586,7 @@ namespace OIV
         selectActiveThumbnail();
         UpdateThumbnailPanelVisibility();
         RestoreThumbnailPopoutIfReady();
+        UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
     }
 
     void Viewer::UpdateThumbnailPanelVisibility()
@@ -974,11 +970,10 @@ namespace OIV
 #endif
             if (fThumbnailPopoutWindow.Create(popoutConfig) != LWS::Result::Success)
                 return;
-            std::ignore = RestoreWindowPlacement(
-                fThumbnailPopoutWindow,
-                LWS::WindowPlacementRequest{.position = fLayout.thumbnailPosition,
-                                            .clientSize = popoutConfig.clientSize},
-                fLayout.thumbnailPositionScale);
+            std::ignore = RestoreWindowPlacement(fThumbnailPopoutWindow,
+                                                 LWS::WindowPlacementRequest{.position   = fLayout.thumbnailPosition,
+                                                                             .clientSize = popoutConfig.clientSize},
+                                                 fLayout.thumbnailPositionScale);
             if (!IsWindowAtLeastHalfVisibleOnWorkArea(fThumbnailPopoutWindow))
                 std::ignore = LWS::PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(),
                                                    LWS::WindowPlacementHint::NearOwner,
@@ -1155,7 +1150,8 @@ namespace OIV
         fWindow.ResetPanelSizes();
         fWindow.GetThumbnailControl().SetDisplayScale(1.f);
         ApplyInterface(true);
-        std::ignore                  = fWindow.SetWindowMode(LWS::WindowMode::Windowed);
+        std::ignore = fWindow.SetWindowMode(LWS::WindowMode::Windowed);
+        NotifyTrayViewStateChanged();
         std::ignore                  = fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Restored);
         std::ignore                  = fWindow.GetWindow().RequestPlacement({.clientSize = fDefaultMainClientSize});
         std::ignore                  = fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor);

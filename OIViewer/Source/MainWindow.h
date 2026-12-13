@@ -60,6 +60,7 @@ namespace OIV
 
         // Set before Create; the custom close button follows the viewer's orderly shutdown path.
         std::function<void()> requestClose;
+        std::function<void()> requestMinimize;
         [[nodiscard]] LWS::Result Create(const LWS::WindowConfig& config = {});
         [[nodiscard]] LWS::Result SetVisible(bool visible);
 
@@ -79,6 +80,7 @@ namespace OIV
         void FitToParent();
         void SetTitle(const LWS::string_type& title);
         void SetMenuProvider(std::function<std::vector<LWSUI::MenuBarItem>()> provider);
+        bool ShowCanvasContextMenu(std::vector<LWSUI::MenuItem> items);
         void RefreshMenu();
         void ApplyInterfacePreferences(const InterfacePreferences& preferences);
         void RestorePanelSizes(float sidebarWidth, float thumbnailHeight);
@@ -120,7 +122,7 @@ namespace OIV
         LWS::Window fCanvasWindow;
         LWS::Window fThumbnailWindow;
         LWS::BitmapSharedPtr fApplicationIcon;
-        std::unique_ptr<LWSUI::UIHost> fChromeHost;
+        std::unique_ptr<LWSUI::UIHost> fMainUiHost;
         std::unique_ptr<LWSUI::UIHost> fThumbnailHost;
         InterfacePreferences fInterface;
         std::function<std::vector<LWSUI::MenuBarItem>()> fMenuProvider;
@@ -149,7 +151,8 @@ namespace OIV
         LWSUI::SplitPanel* fSidebarSplit    = nullptr;
         LWSUI::SplitPanel* fThumbnailSplit  = nullptr;
         ThumbnailControl* fThumbnailControl = nullptr;
-        LWSUI::Control* fThumbnailSlot = nullptr;
+        LWSUI::Control* fThumbnailSlot      = nullptr;
+        LWSUI::Control* fCanvasSlot         = nullptr;
         LWSUI::Event<void(float, LWSUI::EditPhase)>::Connection fSidebarLayoutConnection;
         LWSUI::Event<void(float, LWSUI::EditPhase)>::Connection fThumbnailLayoutConnection;
         std::unique_ptr<NativeState> fNativeState;

@@ -4,6 +4,7 @@
 #include <LWS/WindowTypes.hpp>
 #include <functional>
 #include "UI/InterfacePreferences.h"
+#include "TrayTypes.h"
 namespace OIV
 {
     // Frontend callbacks are installed before initialization and outlive the Viewer. Empty desktop callbacks mean
@@ -14,10 +15,13 @@ namespace OIV
         std::function<void()> ready;
         std::function<void()> stop;
         std::function<void(bool)> close;
+        std::function<void()> minimize;
         std::function<void()> destroyed;
         std::function<void()> showSettings;
         std::function<void()> settingsReloaded;
         std::function<void()> topMost;
+        std::function<bool()> canTray;
+        std::function<void(const TrayViewState&)> trayViewStateChanged;
         std::function<void()> showResizeForm;
         std::function<void()> showAbout;
         std::function<void(const InterfacePreferences&)> saveInterfacePreferences;

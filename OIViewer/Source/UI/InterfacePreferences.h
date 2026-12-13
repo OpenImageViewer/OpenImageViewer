@@ -13,7 +13,8 @@ namespace OIV
         bool operator==(const InterfacePreferences&) const = default;
         bool Apply(std::string_view id, std::string_view value);
     };
-    std::expected<InterfacePreferences, std::string> LoadInterfacePreferences(const std::filesystem::path& path);
+    std::expected<InterfacePreferences, std::string> LoadInterfacePreferences(const std::filesystem::path& path,
+                                                                              bool defaultBorders = true);
     std::expected<void, std::string> SaveInterfacePreferences(const std::filesystem::path& path,
                                                               const InterfacePreferences& preferences);
 }  // namespace OIV
