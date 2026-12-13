@@ -261,6 +261,7 @@ namespace OIV
         void OpenThumbnailPopout();
         void UpdateThumbnailPopoutSnapping();
         void QueueWindowLayoutSave();
+        void UpdateMainWindowLayout();
         void SaveWindowLayout();
         void ResetWindowLayout();
         void RestoreThumbnailPopoutIfReady();

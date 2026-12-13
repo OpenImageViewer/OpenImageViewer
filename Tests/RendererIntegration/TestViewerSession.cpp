@@ -191,6 +191,63 @@ TEST_CASE("Session color counting rejects a stale source and completes the curre
     #ifdef _WIN32
         #include <LWS/Win32/Platform.hpp>
         #include <LWS/Win32/WindowExtensions.hpp>
+TEST_CASE("Viewer restores the last normal placement after restarting maximized", "[session][renderer][placement]")
+{
+    const bool stopBeforeDestroy = GENERATE(false, true);
+    CAPTURE(stopBeforeDestroy);
+    REQUIRE(LWS::Win32::BootstrapProcess() == LWS::Result::Success);
+    LWS::PlatformContext platform;
+    REQUIRE(platform.Init({.backend = LWS::BackendId::Win32}) == LWS::Result::Success);
+    struct TemporaryDirectory
+    {
+        std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     ("oiv-restore-placement-" +
+                                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ~TemporaryDirectory() { std::filesystem::remove_all(path); }
+    } temporary;
+    const OIV::UserDirectories directories{temporary.path / "config", temporary.path / "state",
+                                           temporary.path / "cache"};
+    const auto resources = std::filesystem::path(OIV_TEST_SOURCE_DIR).parent_path() / "OIViewer/Resources";
+    const OIV::ViewerResources paths{resources, resources / "Configuration/Settings.json",
+                                     std::filesystem::path(LLUtils::PlatformUtility::GetExePath())};
+    const LWS::WindowConfig config{.clientSize = {640, 480}, .styles = LWS::WindowStyle::ResizableBorder};
+    RECT before{};
+    {
+        OIV::ViewerSession session;
+        OIV::Viewer viewer(platform, session, directories, paths, {});
+        viewer.Init({}, {.renderer = OIV::RendererType::Null}, config);
+        auto& window = viewer.GetWindow().GetWindow();
+        REQUIRE(window.RequestPlacement({.position = LWS::Point{96, 128}, .clientSize = LWS::LogicalSize{720, 520}}) ==
+                LWS::Result::Success);
+        REQUIRE(GetWindowRect(*LWS::Win32::GetHwnd(window), &before));
+        // Maximize and close before the debounced layout writer can run.
+        REQUIRE(window.RequestShowState(LWS::WindowShowState::Maximized) == LWS::Result::Success);
+        REQUIRE(window.GetShowState() == LWS::WindowShowState::Maximized);
+        if (stopBeforeDestroy)
+        {
+            REQUIRE(viewer.GetWindow().SetVisible(false) == LWS::Result::Success);
+            viewer.Stop();
+        }
+        REQUIRE(viewer.GetWindow().Destroy() == LWS::Result::Success);
+    }
+    {
+        OIV::ViewerSession session;
+        OIV::Viewer viewer(platform, session, directories, paths, {});
+        viewer.Init({}, {.renderer = OIV::RendererType::Null}, config);
+        auto& window = viewer.GetWindow().GetWindow();
+        REQUIRE(window.GetShowState() == LWS::WindowShowState::Maximized);
+        REQUIRE(window.RequestShowState(LWS::WindowShowState::Restored) == LWS::Result::Success);
+        REQUIRE(window.GetShowState() == LWS::WindowShowState::Restored);
+        RECT after{};
+        REQUIRE(GetWindowRect(*LWS::Win32::GetHwnd(window), &after));
+        CHECK(after.left == before.left);
+        CHECK(after.top == before.top);
+        CHECK(after.right - after.left == before.right - before.left);
+        CHECK(after.bottom - after.top == before.bottom - before.top);
+    }
+    REQUIRE(platform.Shutdown() == LWS::Result::Success);
+}
+
 TEST_CASE("Viewer completes startup for saved title-bar visibility", "[session][renderer][startup][input]")
 {
     const bool caption = GENERATE(false, true);

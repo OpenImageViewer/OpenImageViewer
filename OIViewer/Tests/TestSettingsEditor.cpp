@@ -3,6 +3,7 @@
     #include "SettingsController.h"
     #include "WindowPlacement.h"
     #include "UI/InterfacePreferences.h"
+    #include "UI/ViewerLayout.h"
     #include <LWSSettings/SettingsStorage.hpp>
     #include <chrono>
     #include <fstream>
@@ -61,6 +62,52 @@ namespace
         }
     };
 }  // namespace
+
+TEST_CASE("Window layout keeps valid geometry beside malformed fields", "[oiviewer][layout]")
+{
+    Fixture fixture;
+    const auto path = fixture.root / "WindowLayout.json";
+    {
+        std::ofstream file(path);
+        file << R"({
+            "mainWindow":{"position":[4294967296,100],"clientSize":[1000,750],"maximized":"invalid"},
+            "sidebar":{"visible":false,"width":1000000000},
+            "thumbnailView":{"detached":true,"zoom":"invalid","popout":{
+                "position":[-100,200],"clientSize":[900,200],"positionScale":1.5,"maximized":true
+            }},
+            "settingsWindow":{"position":[42,84],"clientSize":[4294967297,600],"positionScale":2}
+        })";
+    }
+
+    const auto layout = OIV::LoadViewerLayout(path);
+    CHECK(layout.hasMainGeometry);
+    CHECK_FALSE(layout.main.position);
+    CHECK(layout.main.clientSize.x == 1000);
+    CHECK_FALSE(layout.mainMaximized);
+    CHECK_FALSE(layout.sidebarVisible);
+    CHECK(layout.sidebarWidth == 160.f);
+    CHECK(layout.thumbnailDetached);
+    CHECK(layout.thumbnailZoom == 1.f);
+    CHECK(layout.hasThumbnailGeometry);
+    REQUIRE(layout.thumbnail.position);
+    CHECK(layout.thumbnail.position->x == -100);
+    CHECK(layout.thumbnail.clientSize.x == 900);
+    CHECK(layout.thumbnail.positionScale == 1.5);
+    CHECK(layout.thumbnailMaximized);
+    CHECK(layout.settings.clientSize.x == 640);
+    CHECK(layout.settings.positionScale == 2.0);
+
+    OIV::SaveViewerLayout(path, layout);
+    std::ifstream file(path);
+    const auto saved = Json::parse(file);
+    CHECK_FALSE(saved.at("mainWindow").contains("position"));
+    CHECK(saved.at("mainWindow").at("clientSize") == Json::array({1000, 750}));
+    CHECK(saved.at("thumbnailView").at("popout").at("positionScale") == 1.5);
+    CHECK(saved.at("settingsWindow").at("position") == Json::array({42, 84}));
+    const auto reloaded = OIV::LoadViewerLayout(path);
+    CHECK(reloaded.thumbnailMaximized);
+    CHECK(reloaded.settings.positionScale == 2.0);
+}
 
 TEST_CASE("Settings editor loads every bundled setting with matching defaults", "[oiviewer][settings]")
 {

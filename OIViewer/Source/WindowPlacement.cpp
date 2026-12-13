@@ -8,6 +8,17 @@
 
 namespace OIV
 {
+    SavedWindowPlacement CaptureWindowPlacement(const LWS::Window& window, double fallbackPositionScale)
+    {
+        const auto placement = window.GetPlacement();
+        double scale         = fallbackPositionScale;
+#ifdef LWS_HAS_WIN32_BACKEND
+        if (const auto dpi = LWS::Win32::GetDpi(window); dpi && *dpi != 0)
+            scale = *dpi / 96.0;
+#endif
+        return {placement.position, placement.clientSize, scale};
+    }
+
     LWS::Result RestoreWindowPlacement(LWS::Window& window, const LWS::WindowPlacementRequest& placement,
                                        double savedPositionScale)
     {

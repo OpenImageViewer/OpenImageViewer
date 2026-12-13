@@ -7,9 +7,6 @@
 #include <fstream>
 #include <limits>
 #include <span>
-#ifdef LWS_HAS_WIN32_BACKEND
-    #include <LWS/Win32/WindowExtensions.hpp>
-#endif
 
 namespace OIV
 {
@@ -135,11 +132,10 @@ namespace OIV
     SettingsController::SettingsController(LWS::PlatformContext& platform, std::filesystem::path resources,
                                            std::filesystem::path settings, Apply apply,
                                            std::set<std::string> extensions, std::filesystem::path associationDirectory,
-                                           LWS::WindowPlacement windowPlacement, double positionScale,
-                                           std::function<void(const LWS::WindowPlacement&, double)> placementChanged)
+                                           SavedWindowPlacement windowPlacement,
+                                           std::function<void(const SavedWindowPlacement&)> placementChanged)
         : fTemplate(std::move(resources) / "Configuration" / "SettingsTemplate.json"), fSettings(std::move(settings)),
-          fWindowPlacement(windowPlacement), fWindowPositionScale(positionScale),
-          fPlacementChanged(std::move(placementChanged)), fApply(std::move(apply))
+          fWindowPlacement(windowPlacement), fPlacementChanged(std::move(placementChanged)), fApply(std::move(apply))
     {
         LWSSettings::EditorConfig config;
         config.customFactory = [this, &platform, extensions = std::move(extensions),
@@ -260,7 +256,7 @@ namespace OIV
             {
                 std::ignore = RestoreWindowPlacement(
                     window, {.position = fWindowPlacement.position, .clientSize = fWindowPlacement.clientSize},
-                    fWindowPositionScale);
+                    fWindowPlacement.positionScale);
                 if (owner && !IsWindowAtLeastHalfVisibleOnWorkArea(window))
                     std::ignore = LWS::PlaceWindowNear(window, *owner);
             }
@@ -298,33 +294,27 @@ namespace OIV
             fStateBeforeMainMinimize.reset();
             std::ignore = RestoreWindowPlacement(
                 *window, {.position = fWindowPlacement.position, .clientSize = fWindowPlacement.clientSize},
-                fWindowPositionScale);
+                fWindowPlacement.positionScale);
             std::ignore = window->RequestShowState(restoreState);
         }
     }
 
     void SettingsController::UpdateWindowPlacement(LWS::Window& window)
     {
-        auto placement = window.GetPlacement();
+        const auto placement = CaptureWindowPlacement(window);
         if (placement.clientSize.x <= 0 || placement.clientSize.y <= 0)
             return;
-        double positionScale = 1.0;
-#ifdef LWS_HAS_WIN32_BACKEND
-        if (const auto dpi = LWS::Win32::GetDpi(window); dpi && *dpi != 0)
-            positionScale = *dpi / 96.0;
-#endif
         const bool positionChanged = placement.position.has_value() != fWindowPlacement.position.has_value() ||
                                      (placement.position && fWindowPlacement.position &&
                                       (placement.position->x != fWindowPlacement.position->x ||
                                        placement.position->y != fWindowPlacement.position->y));
-        if (positionChanged ||
-            placement.clientSize.x != fWindowPlacement.clientSize.x ||
-            placement.clientSize.y != fWindowPlacement.clientSize.y || positionScale != fWindowPositionScale)
+        if (positionChanged || placement.clientSize.x != fWindowPlacement.clientSize.x ||
+            placement.clientSize.y != fWindowPlacement.clientSize.y ||
+            placement.positionScale != fWindowPlacement.positionScale)
         {
             fWindowPlacement = placement;
-            fWindowPositionScale = positionScale;
             if (fPlacementChanged)
-                fPlacementChanged(fWindowPlacement, fWindowPositionScale);
+                fPlacementChanged(fWindowPlacement);
         }
     }
 }  // namespace OIV

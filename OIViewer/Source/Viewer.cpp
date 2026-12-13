@@ -34,6 +34,7 @@
 #include "MonitorProvider.h"
 
 #include "Globals.h"
+#include "HandledException.h"
 #include "WindowPlacement.h"
 #include <OIVAppCore/ConfigurationLoader.h>
 #include "CommandRegistry.h"
@@ -114,15 +115,17 @@ namespace OIV
         auto mainWindowConfig              = windowConfig;
         if (fLayout.hasMainGeometry)
         {
-            mainWindowConfig.clientSize = fLayout.mainClientSize;
-            mainWindowConfig.position   = fLayout.mainPosition;
+            mainWindowConfig.clientSize = fLayout.main.clientSize;
+            mainWindowConfig.position   = fLayout.main.position;
 #ifdef LWS_HAS_WIN32_BACKEND
             mainWindowConfig.position.reset();
 #endif
             mainWindowConfig.showState = fLayout.mainMaximized ? LWS::WindowShowState::Maximized
                                                                : LWS::WindowShowState::Restored;
-            fHasRestoredMainPosition   = fLayout.mainPosition.has_value();
+            fHasRestoredMainPosition   = fLayout.main.position.has_value();
         }
+        else
+            fLayout.main.clientSize = windowConfig.clientSize;
 #ifdef LWS_HAS_WAYLAND_BACKEND
         constexpr bool defaultBordersVisible = false;
 #else
@@ -147,13 +150,13 @@ namespace OIV
         if (fWindow.Create(hiddenWindowConfig) != LWS::Result::Success)
             LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Unable to create the main window");
 #ifdef LWS_HAS_WIN32_BACKEND
-        if (fLayout.mainPosition)
+        if (fLayout.main.position)
         {
-            fHasRestoredMainPosition = RestoreWindowPlacement(fWindow.GetWindow(), {.position = fLayout.mainPosition},
-                                                              fLayout.mainPositionScale) == LWS::Result::Success;
+            fHasRestoredMainPosition = RestoreWindowPlacement(fWindow.GetWindow(), {.position = fLayout.main.position},
+                                                              fLayout.main.positionScale) == LWS::Result::Success;
         }
 #endif
-        if (fLayout.mainPosition && !IsWindowAtLeastHalfVisibleOnWorkArea(fWindow.GetWindow()))
+        if (fLayout.main.position && !IsWindowAtLeastHalfVisibleOnWorkArea(fWindow.GetWindow()))
             fHasRestoredMainPosition = fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor) ==
                                        LWS::Result::Success;
         fWindow.RestorePanelSizes(fLayout.sidebarWidth, fLayout.thumbnailPanelHeight);
@@ -168,6 +171,7 @@ namespace OIV
         fLayoutChangedConnection = fWindow.LayoutChanged.Connect([this] { QueueWindowLayoutSave(); });
         if (fShell.created)
             fShell.created();
+        UpdateMainWindowLayout();
         fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
 #ifdef LWS_HAS_WIN32_BACKEND
         std::ignore = LWS::Win32::SetMenuChar(fWindow.GetWindow(), false);
@@ -196,15 +200,24 @@ namespace OIV
 #endif
                 if (std::holds_alternative<LWS::EventWindowDestroying>(eventData))
                 {
-                    SaveWindowLayout();
+                    try
+                    {
+                        SaveWindowLayout();
+                    }
+                    catch (...)
+                    {
+                        ReportHandledException(std::current_exception());
+                    }
                     Stop();
                 }
                 if (std::holds_alternative<LWS::EventWindowDestroyed>(eventData) && fShell.destroyed)
                     fShell.destroyed();
-                if (std::holds_alternative<LWS::EventMove>(eventData) ||
-                    std::holds_alternative<LWS::EventClientAreaSizeChanged>(eventData) ||
-                    std::holds_alternative<LWS::EventShowStateChanged>(eventData) ||
-                    std::holds_alternative<LWS::EventSnappingStateChanged>(eventData))
+                const bool placementChanged = std::holds_alternative<LWS::EventMove>(eventData) ||
+                                              std::holds_alternative<LWS::EventClientAreaSizeChanged>(eventData) ||
+                                              std::holds_alternative<LWS::EventShowStateChanged>(eventData);
+                if (placementChanged)
+                    UpdateMainWindowLayout();
+                if (placementChanged || std::holds_alternative<LWS::EventSnappingStateChanged>(eventData))
                     QueueWindowLayoutSave();
                 if (const auto* state = std::get_if<LWS::EventShowStateChanged>(&eventData))
                 {
@@ -226,9 +239,9 @@ namespace OIV
                         fThumbnailPopoutStateBeforeMainMinimize.reset();
                         std::ignore = RestoreWindowPlacement(
                             fThumbnailPopoutWindow,
-                            LWS::WindowPlacementRequest{.position   = fLayout.thumbnailPosition,
-                                                        .clientSize = fLayout.thumbnailClientSize},
-                            fLayout.thumbnailPositionScale);
+                            LWS::WindowPlacementRequest{.position   = fLayout.thumbnail.position,
+                                                        .clientSize = fLayout.thumbnail.clientSize},
+                            fLayout.thumbnail.positionScale);
                         std::ignore = fThumbnailPopoutWindow.RequestShowState(restoreState);
                         if (fThumbnailPopoutRequestedVisible)
                             std::ignore = fThumbnailPopoutWindow.SetVisible(true);

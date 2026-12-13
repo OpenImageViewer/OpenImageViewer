@@ -1003,8 +1003,8 @@ namespace OIV
         {
             LWS::WindowConfig popoutConfig{.owner      = &fWindow.GetWindow(),
                                            .title      = LLUtils::StringUtility::ToNativeString("Thumbnails"),
-                                           .position   = fLayout.thumbnailPosition,
-                                           .clientSize = fLayout.hasThumbnailGeometry ? fLayout.thumbnailClientSize
+                                           .position   = fLayout.thumbnail.position,
+                                           .clientSize = fLayout.hasThumbnailGeometry ? fLayout.thumbnail.clientSize
                                                                                       : LWS::LogicalSize{820, 180},
                                            .styles     = LWS::WindowStyle::Caption | LWS::WindowStyle::CloseButton |
                                                          LWS::WindowStyle::MaximizeButton |
@@ -1018,9 +1018,9 @@ namespace OIV
             if (fThumbnailPopoutWindow.Create(popoutConfig) != LWS::Result::Success)
                 return;
             std::ignore = RestoreWindowPlacement(fThumbnailPopoutWindow,
-                                                 LWS::WindowPlacementRequest{.position   = fLayout.thumbnailPosition,
+                                                 LWS::WindowPlacementRequest{.position   = fLayout.thumbnail.position,
                                                                              .clientSize = popoutConfig.clientSize},
-                                                 fLayout.thumbnailPositionScale);
+                                                 fLayout.thumbnail.positionScale);
             if (!IsWindowAtLeastHalfVisibleOnWorkArea(fThumbnailPopoutWindow))
                 std::ignore = LWS::PlaceWindowNear(fThumbnailPopoutWindow, fWindow.GetWindow(),
                                                    LWS::WindowPlacementHint::NearOwner,
@@ -1131,26 +1131,37 @@ namespace OIV
         fLayoutSaveTimer.SetInterval(250);
     }
 
-    void Viewer::SaveWindowLayout()
+    void Viewer::UpdateMainWindowLayout()
     {
-        if (!fWindow.GetWindow().IsCreated())
+        const auto& window = fWindow.GetWindow();
+        if (!window.IsCreated() || window.GetWindowMode() != LWS::WindowMode::Windowed)
             return;
 
-        const auto mainState = fWindow.GetWindow().GetShowState();
-        if (mainState != LWS::WindowShowState::Minimized)
-        {
-            fLayout.mainMaximized = mainState == LWS::WindowShowState::Maximized;
-            if (!fLayout.mainMaximized)
-            {
-                const auto placement   = fWindow.GetWindow().GetPlacement();
-                fLayout.mainPosition   = placement.position;
-                fLayout.mainClientSize = placement.clientSize;
+        auto state = window.GetShowState();
 #ifdef LWS_HAS_WIN32_BACKEND
-                if (const auto dpi = LWS::Win32::GetDpi(fWindow.GetWindow()); dpi && *dpi != 0)
-                    fLayout.mainPositionScale = *dpi / 96.0;
-#endif
-            }
+        // WM_MOVE may arrive before WM_SIZE publishes the new LWS show state.
+        if (const auto hwnd = LWS::Win32::GetHwnd(window))
+        {
+            if (IsIconic(*hwnd))
+                state = LWS::WindowShowState::Minimized;
+            else if (IsZoomed(*hwnd))
+                state = LWS::WindowShowState::Maximized;
         }
+#endif
+        if (state == LWS::WindowShowState::Minimized)
+            return;
+
+        fLayout.mainMaximized = state == LWS::WindowShowState::Maximized;
+        if (!fLayout.mainMaximized)
+            fLayout.main = CaptureWindowPlacement(window, fLayout.main.positionScale);
+        fLayout.hasMainGeometry = true;
+    }
+
+    void Viewer::SaveWindowLayout()
+    {
+        // Destruction has already invalidated the public native geometry queries. The last live event
+        // captured the main window state, even when the debounced save has not fired yet.
+        UpdateMainWindowLayout();
         fLayout.sidebarVisible       = fShowSubImagePanel;
         fLayout.sidebarWidth         = fWindow.SidebarPanelWidth();
         fLayout.thumbnailPanelHeight = fWindow.ThumbnailPanelHeight();
@@ -1167,18 +1178,10 @@ namespace OIV
                 fLayout.thumbnailMaximized = popoutState == LWS::WindowShowState::Maximized;
                 if (!fLayout.thumbnailMaximized)
                 {
-                    const auto placement        = fThumbnailPopoutWindow.GetPlacement();
-                    fLayout.thumbnailPosition   = placement.position;
-                    fLayout.thumbnailClientSize = placement.clientSize;
-#ifdef LWS_HAS_WIN32_BACKEND
-                    if (const auto dpi = LWS::Win32::GetDpi(fThumbnailPopoutWindow); dpi && *dpi != 0)
-                        fLayout.thumbnailPositionScale = *dpi / 96.0;
-#endif
-                    fLayout.hasThumbnailGeometry = true;
+                    fLayout.thumbnail = CaptureWindowPlacement(fThumbnailPopoutWindow, fLayout.thumbnail.positionScale);
                 }
             }
         }
-        fLayout.hasMainGeometry = true;
         SaveViewerLayout(fLayoutFile, fLayout);
     }
 
@@ -1202,11 +1205,11 @@ namespace OIV
         std::ignore                  = fWindow.GetWindow().RequestPlacement({.clientSize = fDefaultMainClientSize});
         std::ignore                  = fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor);
         fLayout                      = {};
-        fLayout.mainClientSize       = fDefaultMainClientSize;
+        fLayout.main.clientSize      = fDefaultMainClientSize;
         fLayout.sidebarVisible       = true;
         fLayout.sidebarWidth         = 160.f;
         fLayout.thumbnailPanelHeight = 240.f;
-        fLayout.thumbnailClientSize  = {820, 180};
+        fLayout.thumbnail.clientSize = {820, 180};
         fLayout.thumbnailZoom        = 1.f;
         fLayout.hasThumbnailGeometry = false;
         SaveWindowLayout();
