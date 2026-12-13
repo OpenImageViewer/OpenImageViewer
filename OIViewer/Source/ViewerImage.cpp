@@ -978,18 +978,12 @@ namespace OIV
                                                       { copyText(LLUTILS_TEXT("Unable to copy full path"), path); });
                 const auto moveToRecycleBin  = action("Move to Recycle Bin", [this, path] { DeleteFile(path, false); });
                 const auto deletePermanently = action("Delete Permanently", [this, path] { DeleteFile(path, true); });
-                const auto revealInExplorer  = action(
-                    "Open in File Explorer",
-                    [this, path]
-                    {
-                        CommandManager::CommandRequest request{.displayName = "Open in File Explorer",
-                                                               .commandName = "cmd_shell",
-                                                               .args        = CommandManager::CommandArgs::FromString(
-                                                                   "cmd=containingFolder")};
-                        const auto result = ShellCommandHandler::Execute(request, path, nullptr);
-                        if (result != LLUtils::StringUtility::ToNativeString(request.displayName))
-                            SetUserMessage(result);
-                    });
+                const auto revealInExplorer  = action("Open in File Explorer",
+                                                      [this, path]
+                                                      {
+                                                         if (!ShellCommandHandler::RevealFile(path))
+                                                             SetUserMessage(LLUTILS_TEXT("Unable to reveal the file"));
+                                                      });
                 return std::vector<LWSUI::ContextMenuItem>{
                     copyFileName,     copyFullPath,      LWSUI::ContextMenuItem::Separator(),
                     moveToRecycleBin, deletePermanently, LWSUI::ContextMenuItem::Separator(),
