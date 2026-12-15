@@ -1,10 +1,13 @@
 #include "Helpers/ShellCommandHandler.h"
 
-#include <LLUtils/Exception.h>
+#include <OIVAppCore/GoogleMapsUriPolicy.h>
+
+#include <LLUtils/PlatformUtility.h>
 
 #include <gio/gio.h>
 
 #include <filesystem>
+#include <vector>
 
 namespace OIV
 {
@@ -60,7 +63,7 @@ namespace OIV
 
     LLUtils::native_string_type ShellCommandHandler::Execute(const CommandManager::CommandRequest& request,
                                                              const LLUtils::native_string_type& openedFileName,
-                                                             [[maybe_unused]] const ViewerImage* openedImage)
+                                                             const ViewerImage* openedImage)
     {
         const std::string command          = request.args.GetArgValue("cmd");
         LLUtils::native_string_type result = request.displayName;
@@ -71,6 +74,39 @@ namespace OIV
             if (!g_app_info_launch_default_for_uri(url.c_str(), nullptr, &error))
                 result = "Unable to open the website";
             g_clear_error(&error);
+        }
+        else if (command == "newWindow")
+        {
+            std::vector<std::string> arguments{LLUtils::PlatformUtility::GetExePath()};
+            if (!openedFileName.empty())
+                arguments.emplace_back(openedFileName);
+
+            // Pass the filename as one argv element so spaces and shell characters in paths remain literal.
+            std::vector<char*> argv;
+            argv.reserve(arguments.size() + 1);
+            for (auto& argument : arguments)
+                argv.push_back(argument.data());
+            argv.push_back(nullptr);
+
+            GError* error{};
+            if (!g_spawn_async(nullptr, argv.data(), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, &error))
+                result = "Unable to open image in a new window";
+            g_clear_error(&error);
+        }
+        else if (command == "openWithGoogleMaps")
+        {
+            const auto uri = GoogleMapsUriPolicy::BuildUri(openedImage);
+            if (uri.has_value())
+            {
+                GError* error{};
+                if (!g_app_info_launch_default_for_uri(uri->c_str(), nullptr, &error))
+                    result = "Unable to open the website";
+                g_clear_error(&error);
+            }
+            else
+            {
+                result = "No geo location data found";
+            }
         }
         else if (command == "containingFolder" && !RevealFile(openedFileName))
         {

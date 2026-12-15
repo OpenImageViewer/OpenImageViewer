@@ -12,6 +12,7 @@
 #include <OIVAppCore/FileRemovalPolicy.h>
 #include <OIVAppCore/BrowseSessionController.h>
 #include <OIVAppCore/FrameLimiterPolicy.h>
+#include <OIVAppCore/GoogleMapsUriPolicy.h>
 #include <OIVAppCore/ImageEditPolicy.h>
 #include <OIVAppCore/ImageFormatCatalogPolicy.h>
 #include <OIVAppCore/ImageInfoPresentationPolicy.h>
@@ -49,6 +50,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <locale>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -57,6 +59,32 @@
 
 namespace
 {
+    class CommaDecimalSeparator final : public std::numpunct<char>
+    {
+      protected:
+
+        char do_decimal_point() const override { return ','; }
+    };
+
+    class WideCommaDecimalSeparator final : public std::numpunct<wchar_t>
+    {
+      protected:
+
+        wchar_t do_decimal_point() const override { return L','; }
+    };
+
+    class ScopedGlobalLocale
+    {
+      public:
+
+        explicit ScopedGlobalLocale(std::locale locale) : fPrevious(std::locale::global(std::move(locale))) {}
+        ~ScopedGlobalLocale() { std::locale::global(fPrevious); }
+
+      private:
+
+        std::locale fPrevious;
+    };
+
     class FakeFileWatcher : public OIV::IFileWatcher
     {
       public:
@@ -1015,6 +1043,36 @@ TEST_CASE("ImageFormatCatalogPolicy defaults save filter index without PNG", "[A
     REQUIRE(catalog.writeFilters.size() == 1);
     REQUIRE(catalog.writeFilters[0].extensions == std::vector<LLUtils::native_string_type>{LLUTILS_TEXT("*.jpg")});
     REQUIRE(catalog.defaultSaveFileFormatIndex == 0);
+}
+
+TEST_CASE("GoogleMapsUriPolicy builds a locale-independent URI from image GPS metadata", "[AppCore]")
+{
+    auto commaLocale = std::locale(std::locale::classic(), new CommaDecimalSeparator);
+    commaLocale      = std::locale(commaLocale, new WideCommaDecimalSeparator);
+    ScopedGlobalLocale locale(std::move(commaLocale));
+    OIV::ViewerImage image{.pixels = CreateTestImage()};
+    image.metadata                     = std::make_shared<IMCodec::ItemMetaData>();
+    image.metadata->exifData.latitude  = 31.25;
+    image.metadata->exifData.longitude = 34.75;
+
+    CHECK(OIV::GoogleMapsUriPolicy::BuildUri(&image) ==
+          LLUTILS_TEXT("https://www.google.com/maps/place/@31.25,34.75,300m/data=!3m1!1e3"));
+}
+
+TEST_CASE("GoogleMapsUriPolicy rejects incomplete GPS metadata", "[AppCore]")
+{
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(nullptr).has_value());
+
+    OIV::ViewerImage image{.pixels = CreateTestImage()};
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(&image).has_value());
+
+    image.metadata                    = std::make_shared<IMCodec::ItemMetaData>();
+    image.metadata->exifData.latitude = 31.25;
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(&image).has_value());
+
+    image.metadata->exifData.longitude = 34.75;
+    image.pixels.reset();
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(&image).has_value());
 }
 
 TEST_CASE("ImageInfoPresentationPolicy builds file image rows", "[AppCore]")
