@@ -340,6 +340,31 @@ namespace OIV
         fBrowseResidencyController.ReloadCurrent(fFolderFileList->CreateSnapshot());
     }
 
+    void BrowseSessionController::RequestFolderReload()
+    {
+        if (!HasCommittedFolderRepresentation())
+            return;
+
+        // Refresh the listing before reloading so F5's folder variant also sees added and removed files.
+        ClearPendingBrowseRequest();
+        const auto previousIndex = fFolderFileList->GetCurrentIndex();
+        fFolderFileList->Reload(fCommittedCurrentFile);
+        if (fFolderFileList->IsIndexValid(fFolderFileList->GetCurrentIndex()))
+            fBrowseResidencyController.ReloadCurrent(fFolderFileList->CreateSnapshot());
+        else if (fFolderFileList->GetSize() > 0)
+        {
+            fRemovedFileIndex = previousIndex;
+            fRemovedFile      = fCommittedCurrentFile;
+            (void) RequestRemovedFileReplacement(fCommittedCurrentFile);
+        }
+        else
+        {
+            fFolderFileList->InvalidateCurrentIndex();
+            fCommittedCurrentFile.clear();
+            fBrowseResidencyController.InvalidateCurrent();
+        }
+    }
+
     void BrowseSessionController::OnFileIndexChanged(FolderFileList::index_type current,
                                                      FolderFileList::index_type previous)
     {

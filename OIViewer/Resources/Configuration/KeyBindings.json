@@ -1,6 +1,8 @@
 {
   "KeyBindings": [
     { "F1": "ToggleKeyBindings" },
+    { "F5": "ReloadCurrentFile" },
+    { "Control+F5": "ReloadFolder" },
     { "Control+R": "ShowResizeForm" },
     { "Shift+Grave": "ShowSystemInfo" },
     { "F2": "ShowSettings" },

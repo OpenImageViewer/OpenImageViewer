@@ -21,6 +21,12 @@ namespace OIV
         (void) SetCurrentIndexByElementName(currentFile);
     }
 
+    void FolderFileList::Reload(const string_type& currentFile)
+    {
+        fListFiles = GetSupportedFolderFileListInFolder(fCurrentFolder);
+        UpdateEntryIndex(currentFile);
+    }
+
     const FolderFileList::string_type& FolderFileList::GetCurrentItemName() const
     {
         if (fListFiles.empty() || fCurrentEntryIndex == IndexStart || fCurrentEntryIndex == IndexEnd)

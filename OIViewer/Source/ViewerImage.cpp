@@ -15,6 +15,7 @@
 #include "Viewer.h"
 
 #include <Version.h>
+#include <LWS/TextClipboard.hpp>
 #ifdef LWS_HAS_WIN32_BACKEND
     #include <LWS/Win32/WindowExtensions.hpp>
 #endif
@@ -952,14 +953,35 @@ namespace OIV
 
     void Viewer::ConfigureThumbnailContextMenu(ThumbnailControl& control)
     {
+        const bool isPopoutControl = &control == fThumbnailPopoutControl;
+        control.SetPopOutMenuAction(
+            isPopoutControl ? "Restore thumbnail view" : "Open thumbnails in a separate window",
+            [this, isPopoutControl]
+            {
+                if (isPopoutControl)
+                {
+                    std::ignore                      = fThumbnailPopoutWindow.SetVisible(false);
+                    fThumbnailPopoutRequestedVisible = false;
+                    fShowThumbnailPanel              = true;
+                    fInterface.thumbnailPanel           = true;
+                    fThumbnailPanelVisibilityOverridden = true;
+                    fThumbnailPanelHiddenForEmptyFolder = false;
+                    UpdateThumbnailPanelVisibility();
+                    ApplyInterface(true);
+                    UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+                    QueueWindowLayoutSave();
+                }
+                else
+                    OpenThumbnailPopout();
+            });
         control.SetFileContextMenuProvider(
             [this](const LLUtils::native_string_type& path)
             {
                 const auto copyText =
                     [this](const LLUtils::native_char_type* text, const LLUtils::native_string_type& value)
                 {
-                    if (fClipboardHelper.SetClipboardText(fWindow.GetWindow(), value.c_str()) !=
-                        LWS::ClipboardResult::Success)
+                    const auto utf8Text = LLUtils::StringUtility::ConvertString<std::string>(value);
+                    if (LWS::SetClipboardText(fWindow.GetWindow(), utf8Text) != LWS::ClipboardResult::Success)
                         SetUserMessage(LLUtils::native_string_type(text));
                 };
                 const auto action = [](std::string label, std::function<void()> execute)

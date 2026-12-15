@@ -496,6 +496,10 @@ namespace OIV
         fThumbnailNavigationConnection = fWindow.CommandInput().Connect(
             [this](const LWSUI::Input& input, bool& handled)
             {
+                // Handle the application shortcut before UIHost interprets Tab as focus traversal.
+                if (!handled && input.key == LWS::KeyCode::Tab && !input.control && !input.shift && !input.alt &&
+                    !fWindow.HasKeyboardOverlay())
+                    handled = ExecutePredefinedCommand("ToggleStatusBar");
                 if (!handled && fWindow.GetShowThumbnailControl() && !fThumbnailPopoutWindow.IsVisible() &&
                     !fWindow.HasKeyboardOverlay() && !input.control && !input.shift && !input.alt &&
                     (input.key == LWS::KeyCode::Left || input.key == LWS::KeyCode::Right ||
@@ -518,8 +522,6 @@ namespace OIV
                 if (fThumbnailPopoutControl)
                     fThumbnailPopoutControl->SetDisplayScale(scale);
             });
-        fThumbnailPopOutSubscription = fWindow.GetThumbnailControl().PopOutRequested.Subscribe(
-            [this] { OpenThumbnailPopout(); });
         fThumbnailSelectionSubscription = fWindow.GetThumbnailControl().SelectionChanged.Subscribe(
             [this](size_t index)
             {

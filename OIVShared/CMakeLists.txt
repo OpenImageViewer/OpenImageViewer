@@ -8,7 +8,7 @@ cmake_path(ABSOLUTE_PATH ExternalFolder NORMALIZE OUTPUT_VARIABLE ExternalFolder
 
 option(FREETYPE_WRAPPER_BUILD_SAMPLES "Build FreeTypeWrapper samples" OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set(FREETYPE_WRAPPER_BUILD_FRIBIDI OFF CACHE BOOL "Build FriBidi" FORCE)
+    set(FREETYPE_WRAPPER_BUILD_FRIBIDI ON CACHE BOOL "Build FriBidi" FORCE)
 endif()
 add_subdirectory("${ExternalFolder}/FreeTypeWrapper" "${CMAKE_CURRENT_BINARY_DIR}/external/FreeTypeWrapper")
 

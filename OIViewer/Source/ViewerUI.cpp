@@ -404,7 +404,6 @@ namespace OIV
                         fileCount    = fileList.GetSize();
                     }
                 }
-
                 title = ViewerPresentationPolicy::FormatFileTitlePrefix(decomposedPath.fileName,
                                                                         decomposedPath.extension,
                                                                         decomposedPath.parentPath, includeIndex,
