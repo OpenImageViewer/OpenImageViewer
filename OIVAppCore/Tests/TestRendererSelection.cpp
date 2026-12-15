@@ -16,6 +16,7 @@ namespace
         std::set<int> failures;
         bool discoveryFails = false;
         Acceleration gl     = Acceleration::Unknown;
+        int creations       = 0;
         int discoveries     = 0;
         std::vector<int> attempts;
     };
@@ -42,9 +43,10 @@ namespace
 
         explicit FakeRenderer(size_t api) : fApi(api)
         {
-            // Factories must never run while failed, probing, or deferred instances are alive.
+            // A retry starts only after the previous failed/deferred instance was destroyed.
             CHECK(fixture->live == 0);
             ++fixture->live;
+            ++fixture->backends[fApi].creations;
         }
         ~FakeRenderer() override { --fixture->live; }
         std::vector<RendererAdapter> EnumerateAdapters() override
@@ -107,6 +109,20 @@ TEST_CASE("Startup exhausts hardware before software and discovers lazily", "[re
         CHECK(state.backends[api].discoveries == 0);
         CHECK(state.backends[api].attempts.empty());
     }
+}
+
+TEST_CASE("Renderer selection reuses its discovery backend for the first eligible candidate", "[renderer][policy]")
+{
+    Fixture state;
+    state.backends[0].adapters = {Adapter(0, Acceleration::Hardware)};
+    const std::array vulkanOnly{Backends[0]};
+
+    const auto selected = SelectRenderer(vulkanOnly, {}, {});
+
+    CHECK(selected.type == RendererType::Vulkan);
+    CHECK(state.backends[0].discoveries == 1);
+    CHECK(state.backends[0].attempts == std::vector<int>{0});
+    CHECK(state.backends[0].creations == 1);
 }
 
 TEST_CASE("D3D11 preference preserves hardware priority and Vulkan fallback", "[renderer][policy]")

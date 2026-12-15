@@ -23,7 +23,7 @@ namespace OIV
         VKRenderer() = default;
         ~VKRenderer() override;
 
-        std::vector<RendererAdapter> EnumerateAdapters() override { return VKContext::EnumerateAdapters(); }
+        std::vector<RendererAdapter> EnumerateAdapters() override { return fContext.EnumerateAdapters(); }
         const RendererAdapter& GetSelectedAdapter() const override { return fContext.GetSelectedAdapter(); }
         void Init(const OIV::RendererInitialization& initParams) override;
         void SetViewParams(const ViewParameters& viewParams) override;

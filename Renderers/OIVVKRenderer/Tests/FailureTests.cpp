@@ -98,6 +98,8 @@ namespace
         VkExtent2D createdExtent{};
         int swapChainCreations{};
         int surfaceCreations{};
+        int instanceCreations{};
+        int physicalDeviceEnumerationCalls{};
         int deviceWaits{};
         Failure failure{};
         uintptr_t nextHandle{1};
@@ -277,6 +279,7 @@ extern "C"
     VKAPI_ATTR VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo*, const VkAllocationCallbacks*,
                                                     VkInstance* instance)
     {
+        ++driver.instanceCreations;
         return driver.Create(instance, Failure::Instance);
     }
     VKAPI_ATTR void VKAPI_CALL vkDestroyInstance(VkInstance instance, const VkAllocationCallbacks*)
@@ -307,6 +310,7 @@ extern "C"
     }
     VKAPI_ATTR VkResult VKAPI_CALL vkEnumeratePhysicalDevices(VkInstance, uint32_t* count, VkPhysicalDevice* devices)
     {
+        ++driver.physicalDeviceEnumerationCalls;
         *count = static_cast<uint32_t>(driver.devices.size());
         if (devices != nullptr)
             for (size_t i = 0; i < driver.devices.size(); ++i)
@@ -1635,24 +1639,43 @@ TEST_CASE("Vulkan reports each adapter's acceleration and enumeration index with
                       {.type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU},
                       {.type = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU},
                       {.type = VK_PHYSICAL_DEVICE_TYPE_OTHER}};
-    TestRenderer renderer;
-    const auto adapters = renderer.EnumerateAdapters();
-    REQUIRE(adapters.size() == 4);
-    CHECK(adapters[0].acceleration == OIV::Acceleration::Software);
-    CHECK(adapters[1].acceleration == OIV::Acceleration::Hardware);
-    CHECK(adapters[2].preferred);
-    CHECK(adapters[3].acceleration == OIV::Acceleration::Unknown);
-    for (size_t i = 0; i < adapters.size(); ++i)
-        CHECK(adapters[i].index == static_cast<int>(i));
-    const auto& selected = renderer.GetSelectedAdapter();
-    CHECK(selected.index == -1);
-    CHECK(selected.name.empty());
-    CHECK(selected.apiVersion.empty());
-    CHECK(selected.driverVersion.empty());
-    CHECK(selected.vendorId == 0);
-    CHECK(selected.acceleration == OIV::Acceleration::Unknown);
-    CHECK_FALSE(selected.preferred);
+    {
+        TestRenderer renderer;
+        const auto adapters = renderer.EnumerateAdapters();
+        REQUIRE(adapters.size() == 4);
+        CHECK(adapters[0].acceleration == OIV::Acceleration::Software);
+        CHECK(adapters[1].acceleration == OIV::Acceleration::Hardware);
+        CHECK(adapters[2].preferred);
+        CHECK(adapters[3].acceleration == OIV::Acceleration::Unknown);
+        for (size_t i = 0; i < adapters.size(); ++i)
+            CHECK(adapters[i].index == static_cast<int>(i));
+        const auto& selected = renderer.GetSelectedAdapter();
+        CHECK(selected.index == -1);
+        CHECK(selected.name.empty());
+        CHECK(selected.apiVersion.empty());
+        CHECK(selected.driverVersion.empty());
+        CHECK(selected.vendorId == 0);
+        CHECK(selected.acceleration == OIV::Acceleration::Unknown);
+        CHECK_FALSE(selected.preferred);
+        CHECK(driver.instanceCreations == 1);
+        CHECK(driver.physicalDeviceEnumerationCalls == 2);
+    }
     CHECK(driver.objects.empty());
+}
+
+TEST_CASE("Vulkan Init reuses adapter discovery instance and physical-device list", "[vulkan][selection]")
+{
+    driver            = {};
+    driver.devices    = {{.type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU}};
+    driver.zeroExtent = true;
+    TestRenderer renderer;
+    REQUIRE(renderer.EnumerateAdapters().size() == 1);
+    REQUIRE(driver.instanceCreations == 1);
+    REQUIRE(driver.physicalDeviceEnumerationCalls == 2);
+
+    REQUIRE_NOTHROW(renderer.Init({.container = 1, .cacheDirectory = LLUTILS_TEXT("."), .gpuIndex = 0}));
+    CHECK(driver.instanceCreations == 1);
+    CHECK(driver.physicalDeviceEnumerationCalls == 2);
 }
 
 TEST_CASE("Common Vulkan presentation retries revisions and reuses unchanged uploads", "[vulkan][revision]")
