@@ -324,6 +324,7 @@ namespace OIV
         OperationResult CutSelectedArea();
         void UnloadOpenedImaged();
         void DeleteFile(const LLUtils::native_string_type& fileName, bool permanently);
+        bool RemoveMissingThumbnailFile(const LLUtils::native_string_type& fileName);
         void ConfigureThumbnailContextMenu(ThumbnailControl& control);
         void RefreshImage();
         void DisplayOpenedFileName();

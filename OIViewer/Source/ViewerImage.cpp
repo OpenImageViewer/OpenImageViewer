@@ -457,6 +457,24 @@ namespace OIV
         UpdateTitle();
     }
 
+    bool Viewer::RemoveMissingThumbnailFile(const LLUtils::native_string_type& fileName)
+    {
+        if (!fSession.fBrowseSessionController)
+            return false;
+
+        std::error_code error;
+        if (std::filesystem::exists(std::filesystem::path(fileName), error) || error)
+            return false;
+
+        const auto result = fSession.fBrowseSessionController->RemoveMissingFile(fileName);
+        RefreshThumbnailFiles();
+        if (result.action == BrowseSessionController::BrowseSessionAction::Ignore)
+            UpdateTitle();
+        else
+            ApplyBrowseSessionResult(result);
+        return true;
+    }
+
     void Viewer::OnFileChangedImpl(const IFileWatcher::FileChangedEventArgs* fileChangedEventArgsPtr)
     {
         auto fileChangedEventArgs  = *fileChangedEventArgsPtr;

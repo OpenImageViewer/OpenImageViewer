@@ -63,6 +63,8 @@ namespace OIV
         void InvalidateCurrent();
         bool JumpFiles(FolderFileList::index_type step);
         bool NavigateToIndex(FolderFileList::index_type index);
+        // Removes a caller-verified missing path without rescanning the folder.
+        BrowseSessionResult RemoveMissingFile(const LLUtils::native_string_type& fileName);
         // Called after a successful deletion or a current-file removal notification.
         // Removes the entry and requests its successor, or its predecessor at the end of the list.
         bool RequestRemovedFileReplacement(const LLUtils::native_string_type& fileName);

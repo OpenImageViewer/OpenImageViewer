@@ -529,6 +529,8 @@ namespace OIV
                 if (index >= files.size())
                     return;
                 const auto& file = files[index];
+                if (RemoveMissingThumbnailFile(file))
+                    return;
                 // The attached and popped-out controls share this folder order, so synchronize by index.
                 if (file == GetOpenedFileName())
                 {
