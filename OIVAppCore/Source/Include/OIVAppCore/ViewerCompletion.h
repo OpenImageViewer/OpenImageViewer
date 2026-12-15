@@ -5,6 +5,7 @@
 #include <OIVAppCore/BrowseSessionController.h>
 
 #include <cstdint>
+#include <exception>
 #include <string>
 #include <variant>
 
@@ -18,6 +19,14 @@ namespace OIV
 
     using CandidateResidencyReadyData = BrowseSessionController::BrowseCandidateCompletion;
 
+    struct InitialFolderIndex
+    {
+        FolderFileList::Snapshot snapshot;
+        FileSorter sortOrder;
+        std::exception_ptr failure;
+        bool openFolder = false;
+    };
+
     // Worker completion owns a source generation, never a presentation identity.
     struct CountColorsData
     {
@@ -29,7 +38,7 @@ namespace OIV
     // Each payload carries its own type. There is no independent numeric tag that can disagree with the data.
     using CompletionPayload =
         std::variant<FileIndexResidencyReadyData, CandidateResidencyReadyData, CountColorsData, FileAssociationNotice,
-                     IFileWatcher::FileChangedEventArgs, ImageResidencyChanged>;
+                     IFileWatcher::FileChangedEventArgs, ImageResidencyChanged, InitialFolderIndex>;
     struct ViewerCompletion
     {
         CompletionPayload data;

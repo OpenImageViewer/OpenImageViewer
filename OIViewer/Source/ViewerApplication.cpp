@@ -309,8 +309,9 @@ namespace OIV
 
     void ViewerApplication::Init(LLUtils::native_string_type path, const RendererOptions& options,
                                  bool profileThumbnailScroll, std::filesystem::path profileMarkerPath,
-                                 bool profileThumbnailScrollBarDrag)
+                                 bool profileThumbnailScrollBarDrag, bool deferSwapChainResize)
     {
+        fViewer.SetDeferSwapChainResize(deferSwapChainResize);
         fViewer.Init(std::move(path), options, WindowConfig());
         auto showStateEvents = fViewer.fWindow.GetWindow().Listen(
             [this](const LWS::AnyEvent& event)

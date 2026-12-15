@@ -5,6 +5,7 @@
 #include <cassert>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "Viewer.h"
 
@@ -188,6 +189,56 @@ namespace OIV
         auto windowConnection = fWindow.GetWindow().Listen(
             [this](const LWS::AnyEvent& eventData)
             {
+#ifdef LWS_HAS_WAYLAND_BACKEND
+                if (std::holds_alternative<LWS::EventResizeStarted>(eventData))
+                {
+                    if (!fResizeInProgress)
+                    {
+                        fResizeIdleTimer.SetInterval(0);
+                        fTimerNoActiveZoom.SetInterval(0);
+                        // Keep the GPU fallback during resize. CPU resampling a temporary size can block dispatch.
+                        fSession.fImageState.SetResample(false);
+                    }
+                    fResizeInProgress = true;
+                    fResizeRefreshPending = false;
+                    fRefreshTimer.Enable(false);
+                    if (fRenderer && fDeferSwapChainResize)
+                        fRenderer->SetInteractiveResize(true);
+                }
+                else if (std::holds_alternative<LWS::EventResizeEnded>(eventData))
+                {
+                    fResizeInProgress = false;
+                    const bool finalizeSwapChain = fRenderer && fDeferSwapChainResize;
+                    if (finalizeSwapChain)
+                        fRenderer->SetInteractiveResize(false);
+                    QueueResampling();
+                    if (fStartupPrefetchFile || fThumbnailWorkDeferred || fSession.fDeferredInitialFolderIndex)
+                        fResizeIdleTimer.SetInterval(50);
+                    bool refresh = std::exchange(fResizeRefreshPending, false);
+                    const bool visible = fWindow.GetWindow().IsVisible();
+                    if (visible && fMessageManager)
+                    {
+                        HandleEventCallback([this]
+                        {
+                            fRefreshOperation.Run(
+                                [this] { fMessageManager->OnWindowSizeChange(fWindow.GetCanvasPixelSize()); }, false);
+                            return true;
+                        });
+                        refresh = true;
+                    }
+                    if (visible && (refresh || finalizeSwapChain))
+                        PresentPreparedFrame();
+                }
+                else if (std::holds_alternative<LWS::EventFramePresented>(eventData) && fResizeInProgress &&
+                         std::exchange(fResizeRefreshPending, false))
+                {
+                    // Use the parent surface's compositor pacing while resizing. Canvas child
+                    // commits are synchronized with the parent, so this keeps animation moving
+                    // without allowing configure events to trigger unbounded Vulkan work.
+                    PresentPreparedFrame();
+                    QueueResizeFrame();
+                }
+#endif
                 if (std::holds_alternative<LWS::EventMonitorConfigurationChanged>(eventData))
                     fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
 #ifdef LWS_HAS_WAYLAND_BACKEND
@@ -247,8 +298,8 @@ namespace OIV
                             std::ignore = fThumbnailPopoutWindow.SetVisible(true);
                     }
                 }
-                return HandleEventCallback([&]() { return HandleMessages(eventData); }) ? LWS::EventResponse::Handled
-                                                                                        : LWS::EventResponse::Unhandled;
+                const bool handled = HandleEventCallback([&]() { return HandleMessages(eventData); });
+                return handled ? LWS::EventResponse::Handled : LWS::EventResponse::Unhandled;
             });
         auto canvasConnection = fWindow.GetCanvasWindow().Listen(
             [this](const LWS::AnyEvent& eventData)
@@ -476,7 +527,29 @@ namespace OIV
         fOpenComDlgFilters = std::move(readFilters);
         fSaveComDlgFilters = std::move(writeFilters);
 
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        std::ignore = fResizeIdleTimer.SetTargetWindow(&fWindow.GetWindow());
+        fResizeIdleTimer.SetCallback(MakeSafeCallback([this]
+        {
+            fResizeIdleTimer.SetInterval(0);
+            if (fResizeInProgress)
+                return;
+            const auto file = std::exchange(fStartupPrefetchFile, std::nullopt);
+            if (file && *file == GetOpenedFileName() &&
+                fSession.fBrowseSessionController)
+                fSession.fBrowseSessionController->PrefetchCurrentFolder();
+            if (std::exchange(fThumbnailWorkDeferred, false))
+            {
+                const auto& thumbnails = fThumbnailPopoutWindow.IsVisible() && fThumbnailPopoutControl
+                                             ? *fThumbnailPopoutControl : fWindow.GetThumbnailControl();
+                UpdateThumbnailRequests(thumbnails.GetViewport());
+            }
+            if (auto index = std::exchange(fSession.fDeferredInitialFolderIndex, {}))
+                CompleteInitialFolderIndex(*index);
+        }));
+#else
         fSession.InitializeBrowsing();
+#endif
 
         UpdateTitle();
 
@@ -486,6 +559,10 @@ namespace OIV
         // Apply thumbnail and interface settings before restoring the folder view so the first viewport
         // notification uses the configured size and the pane starts hidden until its contents are known.
         LoadSettings();
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        // The worker reads the final sort settings. Its result is published after the window starts dispatching.
+        fSession.InitializeBrowsing(true);
+#endif
         RestoreThumbnailPopoutAttachment();
 
         fImageSelectionSubscription = fWindow.GetImageControl().GetImageList().ImageSelectionChanged.Subscribe(
@@ -571,6 +648,10 @@ namespace OIV
             }));
         fWindow.GetThumbnailControl().SetViewportPadding(fThumbnailPadding);
         RefreshThumbnailFiles();
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        if (fSession.fDeferredInitialFolderIndex && !fResizeInProgress)
+            fResizeIdleTimer.SetInterval(1);
+#endif
 
         std::ignore = fContextMenuTimer.SetTargetWindow(&fWindow.GetWindow());
         fContextMenuTimer.SetCallback(MakeSafeCallback([this]() { OnContextMenuTimer(); }));

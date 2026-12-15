@@ -60,6 +60,11 @@ namespace OIV
         void BeginDirectOpen(const LLUtils::native_string_type& normalizedFilePath);
         NavigationResult CommitCurrentFile(const LLUtils::native_string_type& absoluteFilePath,
                                            bool refreshResidency = true);
+        void BeginInitialFolderIndex(const LLUtils::native_string_type& file, const LLUtils::native_string_type& folder);
+        bool IsInitialFolderIndexPending() const { return fInitialFolderIndexPending; }
+        bool CompleteInitialFolderIndex(FolderFileList::Snapshot snapshot, const FileSorter& scanOrder);
+        bool RequestInitialFolderImage();
+        void PrefetchCurrentFolder();
         void InvalidateCurrent();
         bool JumpFiles(FolderFileList::index_type step);
         bool NavigateToIndex(FolderFileList::index_type index);
@@ -72,7 +77,8 @@ namespace OIV
         bool IsCurrentFile(const LLUtils::native_string_type& fileName) const;
         const LLUtils::native_string_type& GetCommittedCurrentFile() const;
         IFileWatcher::FolderID GetActiveFolderID() const;
-        BrowseSessionResult OnFileChanged(const IFileWatcher::FileChangedEventArgs& fileChangedEventArgs);
+        BrowseSessionResult OnFileChanged(const IFileWatcher::FileChangedEventArgs& fileChangedEventArgs,
+                                          bool refreshResidency = true);
         BrowseSessionResult OnFolderOpenCandidateReady(const BrowseCandidateCompletion& completion);
         BrowseSessionResult OnBrowseCandidateReady(const BrowseCandidateCompletion& completion);
         void RequestCurrentFileReload();
@@ -123,6 +129,7 @@ namespace OIV
         PendingBrowseRequest fPendingBrowseRequest;
         std::uint64_t fNextPendingGeneration         = 0;
         bool fSuppressFileIndexChanged               = false;
+        bool fInitialFolderIndexPending              = false;
         FolderFileList::index_type fRemovedFileIndex = FolderFileList::IndexStart;
         LLUtils::native_string_type fRemovedFile;
         BrowseResidencyController fBrowseResidencyController;

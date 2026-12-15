@@ -3,14 +3,22 @@
 #include <RendererDiscovery.h>
 #include <LLUtils/StringDefs.h>
 #include <filesystem>
+#include <optional>
 #include <variant>
 
 namespace OIV
 {
+    enum class ResizeRenderingMode
+    {
+        Immediate,
+        Deferred,
+    };
+
     struct CommandLineParameters
     {
         std::optional<LLUtils::native_string_type> inputPath;
         RendererOptions rendering;
+        std::optional<ResizeRenderingMode> resizeRendering;
         bool profileThumbnailScroll{};
         bool profileThumbnailScrollBarDrag{};
         std::filesystem::path profileThumbnailScrollMarker;
