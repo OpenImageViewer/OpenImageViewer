@@ -60,7 +60,7 @@ namespace OIV
         if (decision.cancelSelection)
             fOwner.CancelSelection();
         if (decision.pointerLock == MouseGestureController::PointerLockChange::Lock)
-            // Wayland supplies relative motion while locked, so panning continues at desktop edges.
+            // Relative motion lets panning continue indefinitely past the desktop edges.
             std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(true);
         if (decision.contextMenuTimer == MouseGestureController::TimerChange::Start)
             fOwner.fContextMenuTimer.SetInterval(ContextMenuDelayMs);
