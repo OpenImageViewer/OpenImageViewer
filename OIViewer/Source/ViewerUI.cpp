@@ -501,6 +501,9 @@ namespace OIV
             return;
         switch (action.type)
         {
+            case AppSettingsPolicy::ActionType::LogLevel:
+                std::ignore = LLUtils::Logger::SetGlobalMinimumLevel(action.logLevel);
+                break;
             case AppSettingsPolicy::ActionType::ScreenSpaceDelayMs:
                 fScreenSpaceDelayMs = static_cast<uint32_t>(action.integralValue);
                 QueueResampling();
