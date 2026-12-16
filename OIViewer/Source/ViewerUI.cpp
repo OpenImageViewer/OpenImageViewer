@@ -108,9 +108,11 @@ namespace OIV
             if (fShell.stop)
                 fShell.stop();
             fRefreshTimer.Enable(false);
+#ifdef LWS_HAS_WAYLAND_BACKEND
+            fResizeIdleTimer.SetInterval(0);
+#endif
             fSequencerTimer.SetInterval(0);
             fThumbnailAnimationTimer.SetInterval(0);
-            fThumbnailScrollProfileTimer.SetInterval(0);
             fTimerSlideShow.SetInterval(0);
             fSettingsReloadTimer.SetInterval(0);
             fKeyBindingsReloadTimer.SetInterval(0);
@@ -176,6 +178,9 @@ namespace OIV
                                     return true;
                                 });
                         }),
+#ifdef LWS_HAS_WAYLAND_BACKEND
+          fResizeIdleTimer(platform),
+#endif
           fWindow(platform, fResources), fThumbnailPopoutWindow(platform), fRefreshOperation(
                                                                                [this]()
                                                                                {
@@ -220,8 +225,7 @@ namespace OIV
           fClipboardHelper(platform), fTimerNoActiveZoom(platform), fTimerNavigation(platform),
           fFreeType(std::make_unique<FreeType::FreeTypeConnector>()),
           fLabelManager(fFreeType.get(), fResources / "Fonts" / "CascadiaCode.ttf"), fContextMenuTimer(platform),
-          fSequencerTimer(platform), fThumbnailAnimationTimer(platform), fLayoutSaveTimer(platform),
-          fThumbnailScrollProfileTimer(platform)
+          fSequencerTimer(platform), fThumbnailAnimationTimer(platform), fLayoutSaveTimer(platform)
 
     {
         InitializePlatformState();
@@ -323,10 +327,37 @@ namespace OIV
             PresentPreparedFrame();
     }
 
+#ifdef LWS_HAS_WAYLAND_BACKEND
+    void Viewer::QueueResizeFrame()
+    {
+        if (fResizeFrameRequestQueued)
+            return;
+        fResizeFrameRequestQueued = true;
+        // Let any pending parent UI paint latch the canvas first. If the UI is unchanged,
+        // request a frame using its existing buffer so animation can also advance during a pause.
+        const auto result = fPlatform.PostTask(MakeSafeCallback([this]
+        {
+            fResizeFrameRequestQueued = false;
+            if (fResizeInProgress)
+                std::ignore = LWS::Wayland::RequestFrame(fWindow.GetWindow());
+        }));
+        if (result != LWS::Result::Success)
+            fResizeFrameRequestQueued = false;
+    }
+#endif
+
     void Viewer::PerformRefresh()
     {
         using namespace std::chrono;
 
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        if (fResizeInProgress)
+        {
+            fResizeRefreshPending = true;
+            QueueResizeFrame();
+            return;
+        }
+#endif
         const high_resolution_clock::time_point now = high_resolution_clock::now();
         const auto decision = FrameLimiterPolicy::Decide(EnableFrameLimiter, fRefreshTimer.GetEnabled(),
                                                          duration_cast<microseconds>(now - fLastRefreshTime).count(),
@@ -404,7 +435,6 @@ namespace OIV
                         fileCount    = fileList.GetSize();
                     }
                 }
-
                 title = ViewerPresentationPolicy::FormatFileTitlePrefix(decomposedPath.fileName,
                                                                         decomposedPath.extension,
                                                                         decomposedPath.parentPath, includeIndex,
@@ -471,6 +501,9 @@ namespace OIV
             return;
         switch (action.type)
         {
+            case AppSettingsPolicy::ActionType::LogLevel:
+                std::ignore = LLUtils::Logger::SetGlobalMinimumLevel(action.logLevel);
+                break;
             case AppSettingsPolicy::ActionType::ScreenSpaceDelayMs:
                 fScreenSpaceDelayMs = static_cast<uint32_t>(action.integralValue);
                 QueueResampling();
@@ -769,8 +802,7 @@ namespace OIV
         using namespace LLUtils;
         if (TextLabel* welcomeMessage = fLabelManager.GetTextLabel("welcomeMessage"); welcomeMessage != nullptr)
         {
-            constexpr uint16_t referenceFontSize = 24;
-            constexpr uint16_t maximumFontSize   = 44;
+            constexpr uint16_t referenceFontSize = 44;
             constexpr uint16_t minimumFontSize   = 14;
             constexpr double canvasCoverage      = 0.9;
 
@@ -778,8 +810,8 @@ namespace OIV
                 static_cast<int32_t>(std::lround(fDPIadjustmentFactor.x * 96.0)),
                 static_cast<int32_t>(std::lround(fDPIadjustmentFactor.y * 96.0)),
             };
-            // The message and styling are fixed, so cache one moderate-size measurement per DPI and scale its bounds
-            // during ordinary window resizes.
+            // Keep one high-quality raster per DPI. Resize by changing the image transform, not the font size:
+            // FreeType measurement and glyph rasterization on every size event cause visible stalls on Linux.
             if (fWelcomeMessageReferenceSize == PointI32::Zero || fWelcomeMessageReferenceDPI != dpi)
             {
                 welcomeMessage->SetFontSize(referenceFontSize);
@@ -789,17 +821,18 @@ namespace OIV
 
             const LWS::PixelSize canvasSize = fWindow.GetCanvasPixelSize();
             const double fitScale           = std::min({
-                static_cast<double>(maximumFontSize) / referenceFontSize,
+                1.0,
                 canvasSize.x * canvasCoverage / fWelcomeMessageReferenceSize.x,
                 canvasSize.y * canvasCoverage / fWelcomeMessageReferenceSize.y,
             });
-            const auto fontSize             = static_cast<uint16_t>(referenceFontSize * fitScale);
-            const bool isVisible            = fontSize >= minimumFontSize;
+            const bool isVisible = referenceFontSize * fitScale >= minimumFontSize;
             welcomeMessage->SetVisible(isVisible);
             if (isVisible)
             {
-                welcomeMessage->SetFontSize(fontSize);
-                const PointI32 textSize = welcomeMessage->GetMetrics().pixelSize;
+                welcomeMessage->SetScale({fitScale, fitScale});
+                const PointI32 textSize{
+                    static_cast<int32_t>(std::lround(fWelcomeMessageReferenceSize.x * fitScale)),
+                    static_cast<int32_t>(std::lround(fWelcomeMessageReferenceSize.y * fitScale))};
                 welcomeMessage->SetPosition(
                     static_cast<PointF64>((PointI32{canvasSize.x, canvasSize.y} - textSize) / 2));
             }

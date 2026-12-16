@@ -101,6 +101,7 @@ namespace OIV
         if (!std::filesystem::exists(normalizedPath))
             return std::unexpected(NavigationError::FileNotFound);
 
+        fInitialFolderIndexPending = false;
         if (normalizedFile == fRemovedFile)
             fRemovedFile.clear();
         ClearPendingBrowseRequest();
@@ -131,14 +132,45 @@ namespace OIV
         else
             RemoveActiveFolderWatch();
 
-        if (refreshResidency && HasCommittedFolderRepresentation())
-            fBrowseResidencyController.RefreshCommittedCurrent(fFolderFileList->CreateSnapshot());
+        if (refreshResidency)
+            PrefetchCurrentFolder();
 
         return {};
     }
 
+    void BrowseSessionController::BeginInitialFolderIndex(const LLUtils::native_string_type& file,
+                                                          const LLUtils::native_string_type& folder)
+    {
+        fCommittedCurrentFile = NormalizeFileIdentity(file);
+        WatchFolder(folder);
+        fInitialFolderIndexPending = true;
+    }
+
+    bool BrowseSessionController::CompleteInitialFolderIndex(FolderFileList::Snapshot snapshot, const FileSorter& scanOrder)
+    {
+        if (!std::exchange(fInitialFolderIndexPending, false))
+            return false;
+        const ScopedFileIndexChangeSuppression suppressFileIndexChanged(fSuppressFileIndexChanged);
+        fFolderFileList->SetScannedFolder(std::move(snapshot), scanOrder, fCommittedCurrentFile);
+        return true;
+    }
+
+    bool BrowseSessionController::RequestInitialFolderImage()
+    {
+        auto snapshot = fFolderFileList->CreateSnapshot();
+        RemoveActiveFolderWatch();
+        return StartPendingBrowseRequest(std::move(snapshot.folderPath), std::move(snapshot.files), 0, 1, true);
+    }
+
+    void BrowseSessionController::PrefetchCurrentFolder()
+    {
+        if (!fPendingBrowseRequest.active && HasCommittedFolderRepresentation())
+            fBrowseResidencyController.RefreshCommittedCurrent(fFolderFileList->CreateSnapshot());
+    }
+
     void BrowseSessionController::InvalidateCurrent()
     {
+        fInitialFolderIndexPending = false;
         ClearPendingBrowseRequest();
         fBrowseResidencyController.InvalidateCurrent();
     }
@@ -180,6 +212,32 @@ namespace OIV
         auto snapshot        = fFolderFileList->CreateSnapshot();
         const int direction = index >= snapshot.currentIndex ? 1 : -1;
         return StartPendingBrowseRequest(snapshot.folderPath, std::move(snapshot.files), index, direction, false);
+    }
+
+    BrowseSessionController::BrowseSessionResult BrowseSessionController::RemoveMissingFile(
+        const LLUtils::native_string_type& fileName)
+    {
+        const auto normalizedFile = NormalizeFileIdentity(fileName);
+        const auto previousSize   = fFolderFileList->GetSize();
+        const auto previousIndex  = fFolderFileList->GetCurrentIndex();
+        fFolderFileList->UpdateFolderFileList(IFileWatcher::FileChangedOp::Remove, normalizedFile, {},
+                                              fCommittedCurrentFile);
+        if (fFolderFileList->GetSize() == previousSize)
+            return {};
+
+        ClearPendingBrowseRequest();
+        if (normalizedFile == fCommittedCurrentFile)
+        {
+            fRemovedFileIndex = previousIndex;
+            fRemovedFile      = normalizedFile;
+            fCommittedCurrentFile.clear();
+            fBrowseResidencyController.InvalidateCurrent();
+            return {BrowseSessionAction::CurrentFileRemoved, normalizedFile, nullptr};
+        }
+
+        if (HasCommittedFolderRepresentation())
+            fBrowseResidencyController.RefreshCommittedCurrent(fFolderFileList->CreateSnapshot());
+        return {};
     }
 
     bool BrowseSessionController::RequestRemovedFileReplacement(const LLUtils::native_string_type& fileName)
@@ -233,7 +291,7 @@ namespace OIV
     }
 
     BrowseSessionController::BrowseSessionResult BrowseSessionController::OnFileChanged(
-        const IFileWatcher::FileChangedEventArgs& fileChangedEventArgs)
+        const IFileWatcher::FileChangedEventArgs& fileChangedEventArgs, bool refreshResidency)
     {
         if (fActiveFolderID == IFileWatcher::FolderID{} || fileChangedEventArgs.folderID != fActiveFolderID)
             return {};
@@ -301,7 +359,7 @@ namespace OIV
         }
 
         fFolderFileList->UpdateFolderFileList(fileChangedEventArgs.fileOp, absPath, absPath2, fCommittedCurrentFile);
-        if (HasCommittedFolderRepresentation())
+        if (refreshResidency && HasCommittedFolderRepresentation())
             fBrowseResidencyController.RefreshCommittedCurrent(fFolderFileList->CreateSnapshot());
 
         return {};
@@ -338,6 +396,31 @@ namespace OIV
     {
         ClearPendingBrowseRequest();
         fBrowseResidencyController.ReloadCurrent(fFolderFileList->CreateSnapshot());
+    }
+
+    void BrowseSessionController::RequestFolderReload()
+    {
+        if (!HasCommittedFolderRepresentation())
+            return;
+
+        // Refresh the listing before reloading so F5's folder variant also sees added and removed files.
+        ClearPendingBrowseRequest();
+        const auto previousIndex = fFolderFileList->GetCurrentIndex();
+        fFolderFileList->Reload(fCommittedCurrentFile);
+        if (fFolderFileList->IsIndexValid(fFolderFileList->GetCurrentIndex()))
+            fBrowseResidencyController.ReloadCurrent(fFolderFileList->CreateSnapshot());
+        else if (fFolderFileList->GetSize() > 0)
+        {
+            fRemovedFileIndex = previousIndex;
+            fRemovedFile      = fCommittedCurrentFile;
+            (void) RequestRemovedFileReplacement(fCommittedCurrentFile);
+        }
+        else
+        {
+            fFolderFileList->InvalidateCurrentIndex();
+            fCommittedCurrentFile.clear();
+            fBrowseResidencyController.InvalidateCurrent();
+        }
     }
 
     void BrowseSessionController::OnFileIndexChanged(FolderFileList::index_type current,
@@ -442,15 +525,14 @@ namespace OIV
         const auto previousIndex = fPendingBrowseRequest.folderLoad ? FolderFileList::IndexStart
                                                                     : fFolderFileList->GetCurrentIndex();
         if (fPendingBrowseRequest.folderLoad)
-        {
-            auto fileList = fPendingBrowseRequest.files;
-            fFolderFileList->SetFolder(fPendingBrowseRequest.folderPath, std::move(fileList), acceptedFile);
-        }
+            fFolderFileList->SetFolder(fPendingBrowseRequest.folderPath, std::move(fPendingBrowseRequest.files),
+                                       acceptedFile);
 
         NavigationResult setCurrentResult = {};
         {
             const ScopedFileIndexChangeSuppression suppressFileIndexChanged(fSuppressFileIndexChanged);
             setCurrentResult      = fFolderFileList->SetCurrentIndexByElementName(acceptedFile);
+            fInitialFolderIndexPending = false;
             fCommittedCurrentFile = acceptedFile;
         }
 

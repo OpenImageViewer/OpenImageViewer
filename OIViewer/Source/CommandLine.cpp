@@ -11,7 +11,7 @@ namespace OIV
     {
         constexpr auto RendererHelpGroup = "Choose the drawing software";
         constexpr auto AdapterHelpGroup  = "Choose the graphics card";
-        constexpr auto ProfilingHelpGroup = "Profiling";
+        constexpr auto ResizeHelpGroup   = "Window resizing";
 
         std::string FormatCommandLineHelp(const CLI::App* app, std::string, CLI::AppFormatMode)
         {
@@ -124,15 +124,26 @@ namespace OIV
                 ->check(CLI::NonNegativeNumber.description(""))
                 ->type_name("NUMBER")
                 ->group(AdapterHelpGroup);
-            app.add_flag("--profile-thumbnail-scroll", parameters.profileThumbnailScroll,
-                         "Run a code-driven vertical thumbnail scrolling profile.")
-                ->group(ProfilingHelpGroup);
-            app.add_flag("--profile-thumbnail-scrollbar-drag", parameters.profileThumbnailScrollBarDrag,
-                         "Drive the vertical thumbnail scrollbar thumb during profiling.")
-                ->group(ProfilingHelpGroup);
-            app.add_option("--profile-thumbnail-scroll-marker", parameters.profileThumbnailScrollMarker,
-                           "Write profile begin/end markers to this file.")
-                ->group(ProfilingHelpGroup);
+#ifdef LWS_HAS_WAYLAND_BACKEND
+            app.add_option_function<std::string>(
+                   "--resize-rendering",
+                   [&parameters](const std::string& value)
+                   {
+                       parameters.resizeRendering = detail::AsciiEqual(value, "immediate")
+                                                        ? ResizeRenderingMode::Immediate
+                                                        : ResizeRenderingMode::Deferred;
+                   },
+                   "Choose immediate Vulkan swapchain resizing or defer it until a Wayland window drag ends.")
+                ->check([](const std::string& value)
+                        {
+                            return detail::AsciiEqual(value, "immediate") || detail::AsciiEqual(value, "deferred")
+                                       ? std::string{}
+                                       : "Choose immediate or deferred";
+                        })
+                ->type_name("MODE")
+                ->default_str("deferred")
+                ->group(ResizeHelpGroup);
+#endif
         }
     }  // namespace
 
@@ -158,12 +169,6 @@ namespace OIV
             for (size_t i = 1; i < input.size(); ++i)
                 *parameters.inputPath += LLUTILS_TEXT(" ") + input[i];
         }
-        if (parameters.profileThumbnailScroll && !parameters.inputPath)
-            return CommandLineExit{EXIT_FAILURE, {}, "OIViewer: --profile-thumbnail-scroll requires a folder path.\n"};
-        if (parameters.profileThumbnailScroll && parameters.profileThumbnailScrollMarker.empty())
-            return CommandLineExit{EXIT_FAILURE, {}, "OIViewer: --profile-thumbnail-scroll requires a marker file.\n"};
-        if (parameters.profileThumbnailScrollBarDrag && !parameters.profileThumbnailScroll)
-            return CommandLineExit{EXIT_FAILURE, {}, "OIViewer: --profile-thumbnail-scrollbar-drag requires --profile-thumbnail-scroll.\n"};
         return parameters;
     }
 
@@ -171,7 +176,7 @@ namespace OIV
     {
         // Explicit graphics options must reach a new instance rather than an existing process's renderer.
         return parameters.inputPath.has_value() && !parameters.inputPath->empty() &&
-               !parameters.profileThumbnailScroll && !parameters.rendering.renderer && !parameters.rendering.adapterName &&
-               !parameters.rendering.adapterIndex;
+               !parameters.rendering.renderer && !parameters.rendering.adapterName &&
+               !parameters.rendering.adapterIndex && !parameters.resizeRendering;
     }
 }  // namespace OIV

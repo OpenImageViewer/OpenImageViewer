@@ -21,6 +21,12 @@ namespace OIV
         (void) SetCurrentIndexByElementName(currentFile);
     }
 
+    void FolderFileList::Reload(const string_type& currentFile)
+    {
+        fListFiles = GetSupportedFolderFileListInFolder(fCurrentFolder);
+        UpdateEntryIndex(currentFile);
+    }
+
     const FolderFileList::string_type& FolderFileList::GetCurrentItemName() const
     {
         if (fListFiles.empty() || fCurrentEntryIndex == IndexStart || fCurrentEntryIndex == IndexEnd)
@@ -128,6 +134,16 @@ namespace OIV
         UpdateEntryIndex(currentFile);
     }
 
+    void FolderFileList::SetScannedFolder(Snapshot snapshot, const FileSorter& scanOrder, const string_type& currentFile)
+    {
+        if (scanOrder.GetSortType() != fFileSorter->GetSortType() ||
+            scanOrder.GetActiveSortDirection() != fFileSorter->GetActiveSortDirection())
+            fFileSorter->Sort(snapshot.files);
+        fCurrentFolder = std::move(snapshot.folderPath);
+        fListFiles = std::move(snapshot.files);
+        UpdateEntryIndex(currentFile);
+    }
+
     void FolderFileList::UpdateEntryIndex(const string_type& currentFile)
     {
         auto itCurrentFile = std::lower_bound(fListFiles.begin(), fListFiles.end(), currentFile, *fFileSorter);
@@ -206,14 +222,12 @@ namespace OIV
                 if (IsSupportedFileType(filePath))
                 {
                     // TODO: add file sorted
-                    auto itAddedFile = std::lower_bound(fListFiles.begin(), fListFiles.end(), filePath, *fFileSorter);
-
-                    if (itAddedFile != fListFiles.end() && *itAddedFile == filePath)
-                        LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Trying to add an existing file");
-
-                    fListFiles.insert(itAddedFile, filePath);
-
-                    shouldUpdateIndex = true;
+                    const auto [first, last] = std::equal_range(fListFiles.begin(), fListFiles.end(), filePath, *fFileSorter);
+                    if (std::find(first, last, filePath) == last)
+                    {
+                        fListFiles.insert(first, filePath);
+                        shouldUpdateIndex = true;
+                    }
                 }
             }
             break;
@@ -239,13 +253,12 @@ namespace OIV
 
                 if (IsSupportedFileType(filePath2))
                 {
-                    auto itRenamedFile = std::lower_bound(fListFiles.begin(), fListFiles.end(), filePath2,
-                                                          *fFileSorter);
-                    if (itRenamedFile != fListFiles.end() && *itRenamedFile == filePath2)
-                        LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Trying to add an existing file");
-
-                    fListFiles.insert(itRenamedFile, filePath2);
-                    shouldUpdateIndex = true;
+                    const auto [first, last] = std::equal_range(fListFiles.begin(), fListFiles.end(), filePath2, *fFileSorter);
+                    if (std::find(first, last, filePath2) == last)
+                    {
+                        fListFiles.insert(first, filePath2);
+                        shouldUpdateIndex = true;
+                    }
                 }
             }
 

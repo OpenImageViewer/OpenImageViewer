@@ -5,6 +5,7 @@
 #include <OIVShared/PixelHelper.h>
 #include <LLUtils/Thread.h>
 #include <algorithm>
+#include <utility>
 #include <LLUtils/Exception.h>
 namespace OIV
 {
@@ -60,6 +61,11 @@ namespace OIV
         // Stop owned or injected producers before callbacks, queued CPU results, and controller references
         // are destroyed. Surface teardown deliberately does not stop session work.
         fStopping = true;
+        if (fInitialFolderWorker.joinable())
+        {
+            fInitialFolderWorker.request_stop();
+            fInitialFolderWorker.join();
+        }
         fLifetime.reset();
         if (fFileWatcher)
             fFileWatcher->StopNotifications();
@@ -132,7 +138,7 @@ namespace OIV
         result.swap(fCompletions);
         return result;
     }
-    void ViewerSession::InitializeBrowsing()
+    void ViewerSession::InitializeBrowsing(bool deferInitialFolder)
     {
         if (fBrowseSessionController || !fImageResidencyCache)
             return;
@@ -150,7 +156,40 @@ namespace OIV
         // Only a newly created controller needs the initial file. Recommitting on presenter replacement
         // cancels pending navigation before retained candidate completions can be delivered.
         if (const auto* image = fImageState.GetOpenedImage(); image && image->source == ImageSource::File)
-            (void) fBrowseSessionController->CommitCurrentFile(image->path);
+        {
+            if (deferInitialFolder)
+                StartInitialFolderIndex(image->path, std::filesystem::path(image->path).parent_path().native());
+            else
+                (void) fBrowseSessionController->CommitCurrentFile(image->path);
+        }
+        else if (deferInitialFolder && !fPendingFolderLoad.empty())
+        {
+            StartInitialFolderIndex({}, std::exchange(fPendingFolderLoad, {}));
+        }
+    }
+
+    void ViewerSession::StartInitialFolderIndex(LLUtils::native_string_type file, LLUtils::native_string_type folder)
+    {
+        folder = LLUtils::FileSystemHelper::ResolveFullPath(folder);
+        // Watch before scanning so the presenter can reconcile changes made during enumeration.
+        fBrowseSessionController->BeginInitialFolderIndex(file, folder);
+        InitialFolderIndex initial{.snapshot = {.folderPath = std::move(folder)},
+                                   .sortOrder = fFileSorter, .openFolder = file.empty()};
+        fInitialFolderWorker = std::jthread(
+            [this, initial = std::move(initial), extensions = fKnownFileTypes](std::stop_token stop) mutable
+            {
+                try
+                {
+                    FolderFileList scanner(&initial.sortOrder, {}, std::move(extensions), {});
+                    initial.snapshot.files = scanner.GetSupportedFolderFileListInFolder(initial.snapshot.folderPath);
+                }
+                catch (...)
+                {
+                    initial.failure = std::current_exception();
+                }
+                if (!stop.stop_requested())
+                    QueueCompletion(std::move(initial));
+            });
     }
 
     uint32_t ViewerSession::StartAnimation(SequencerPolicy::Clock::time_point now)

@@ -12,6 +12,7 @@
 #include <OIVAppCore/FileRemovalPolicy.h>
 #include <OIVAppCore/BrowseSessionController.h>
 #include <OIVAppCore/FrameLimiterPolicy.h>
+#include <OIVAppCore/GoogleMapsUriPolicy.h>
 #include <OIVAppCore/ImageEditPolicy.h>
 #include <OIVAppCore/ImageFormatCatalogPolicy.h>
 #include <OIVAppCore/ImageInfoPresentationPolicy.h>
@@ -49,6 +50,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <locale>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -57,6 +59,32 @@
 
 namespace
 {
+    class CommaDecimalSeparator final : public std::numpunct<char>
+    {
+      protected:
+
+        char do_decimal_point() const override { return ','; }
+    };
+
+    class WideCommaDecimalSeparator final : public std::numpunct<wchar_t>
+    {
+      protected:
+
+        wchar_t do_decimal_point() const override { return L','; }
+    };
+
+    class ScopedGlobalLocale
+    {
+      public:
+
+        explicit ScopedGlobalLocale(std::locale locale) : fPrevious(std::locale::global(std::move(locale))) {}
+        ~ScopedGlobalLocale() { std::locale::global(fPrevious); }
+
+      private:
+
+        std::locale fPrevious;
+    };
+
     class FakeFileWatcher : public OIV::IFileWatcher
     {
       public:
@@ -1017,6 +1045,36 @@ TEST_CASE("ImageFormatCatalogPolicy defaults save filter index without PNG", "[A
     REQUIRE(catalog.defaultSaveFileFormatIndex == 0);
 }
 
+TEST_CASE("GoogleMapsUriPolicy builds a locale-independent URI from image GPS metadata", "[AppCore]")
+{
+    auto commaLocale = std::locale(std::locale::classic(), new CommaDecimalSeparator);
+    commaLocale      = std::locale(commaLocale, new WideCommaDecimalSeparator);
+    ScopedGlobalLocale locale(std::move(commaLocale));
+    OIV::ViewerImage image{.pixels = CreateTestImage()};
+    image.metadata                     = std::make_shared<IMCodec::ItemMetaData>();
+    image.metadata->exifData.latitude  = 31.25;
+    image.metadata->exifData.longitude = 34.75;
+
+    CHECK(OIV::GoogleMapsUriPolicy::BuildUri(&image) ==
+          LLUTILS_TEXT("https://www.google.com/maps/place/@31.25,34.75,300m/data=!3m1!1e3"));
+}
+
+TEST_CASE("GoogleMapsUriPolicy rejects incomplete GPS metadata", "[AppCore]")
+{
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(nullptr).has_value());
+
+    OIV::ViewerImage image{.pixels = CreateTestImage()};
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(&image).has_value());
+
+    image.metadata                    = std::make_shared<IMCodec::ItemMetaData>();
+    image.metadata->exifData.latitude = 31.25;
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(&image).has_value());
+
+    image.metadata->exifData.longitude = 34.75;
+    image.pixels.reset();
+    CHECK_FALSE(OIV::GoogleMapsUriPolicy::BuildUri(&image).has_value());
+}
+
 TEST_CASE("ImageInfoPresentationPolicy builds file image rows", "[AppCore]")
 {
     const auto folder   = MakeTempFolder("oiv-image-info-policy-test");
@@ -1282,6 +1340,69 @@ TEST_CASE("BrowseSessionController sets current index for loaded file in folder"
     REQUIRE(controller.CommitCurrentFile(fileC.native()).has_value());
     REQUIRE(controller.GetFolderFileList().GetCurrentIndex() == 2);
     REQUIRE(controller.IsCurrentFile(fileC.native()));
+}
+
+TEST_CASE("Startup browse prefetch can wait without delaying the folder index", "[AppCore][startup]")
+{
+    const auto folder = MakeTempFolder("oiv-startup-deferred-prefetch");
+    const auto first = (folder / LLUTILS_TEXT("a.png")).native();
+    const auto next = (folder / LLUTILS_TEXT("b.png")).native();
+    TouchFile(first);
+    TouchFile(next);
+
+    OIV::FileSorter sorter;
+    OIV::ImageResidencyCache residency(std::make_unique<CountingResidencyProcessor>(), 1);
+    OIV::BrowseSessionController controller(nullptr, &sorter, {LLUTILS_TEXT("png")}, LLUTILS_TEXT("png"), residency,
+                                           [](const auto&, auto) {});
+    REQUIRE(controller.CommitCurrentFile(first, false).has_value());
+    REQUIRE(controller.IsCurrentFile(first));
+    REQUIRE(controller.GetFolderFileList().GetSize() == 2);
+    constexpr auto fullSize = OIV::ImageResidencyCacheItemType::FullSize;
+    REQUIRE(residency.getResidencyState(next, fullSize) == OIV::ResidencyState::NotResident);
+
+    controller.PrefetchCurrentFolder();
+    const auto state = residency.getResidencyState(next, fullSize);
+    CHECK((state == OIV::ResidencyState::Pending || state == OIV::ResidencyState::Resident));
+    CHECK(controller.IsCurrentFile(first));
+}
+
+TEST_CASE("Startup folder results honor current sort and the file already open", "[AppCore][startup]")
+{
+    const auto folder = MakeTempFolder("oiv-startup-folder-scan");
+    const auto first = (folder / LLUTILS_TEXT("a.png")).native();
+    const auto second = (folder / LLUTILS_TEXT("b.png")).native();
+    TouchFile(first);
+    TouchFile(second);
+
+    OIV::FileSorter sorter;
+    const auto scanOrder = sorter;
+    OIV::ImageResidencyCache residency(std::make_unique<CountingResidencyProcessor>(), 1);
+    FakeFileWatcher watcher;
+    OIV::BrowseSessionController controller(&watcher, &sorter, {LLUTILS_TEXT("png")}, LLUTILS_TEXT("png"), residency,
+                                          [](const auto&, auto) {});
+    const auto snapshot = OIV::FolderFileList::Snapshot{.folderPath = folder.native(), .files = {first, second}};
+
+    SECTION("An add already observed by the scan does not insert a duplicate on replay")
+    {
+        controller.BeginInitialFolderIndex(first, folder.native());
+        REQUIRE(watcher.IsFolderRegistered(folder.native()));
+        REQUIRE(controller.GetFolderFileList().GetSize() == 0);
+        sorter.SetActiveSortDirection(OIV::FileSorter::SortDirection::Descending);
+
+        REQUIRE(controller.CompleteInitialFolderIndex(snapshot, scanOrder));
+        REQUIRE(controller.GetFolderFileList().GetCurrentIndex() == 1);
+        controller.OnFileChanged({controller.GetActiveFolderID(), OIV::IFileWatcher::FileChangedOp::Add,
+                                  folder.native(), LLUTILS_TEXT("b.png"), {}}, false);
+        CHECK(controller.GetFolderFileList().GetSize() == 2);
+        CHECK(controller.GetFolderFileList().GetCurrentItemName() == first);
+    }
+    SECTION("A direct open supersedes the scan")
+    {
+        controller.BeginInitialFolderIndex(first, folder.native());
+        REQUIRE(controller.CommitCurrentFile(second, false).has_value());
+        CHECK_FALSE(controller.CompleteInitialFolderIndex(snapshot, scanOrder));
+        CHECK(controller.GetFolderFileList().GetCurrentItemName() == second);
+    }
 }
 
 TEST_CASE("BrowseSessionController updates current index after sort order changes", "[AppCore]")

@@ -63,7 +63,7 @@ namespace OIV
         void Detach();
         void QueueCompletion(CompletionPayload payload);
         std::vector<ViewerCompletion> TakeCompletions();
-        void InitializeBrowsing();
+        void InitializeBrowsing(bool deferInitialFolder = false);
         // Apply retained settings that need no native updates. Return false when the presenter must
         // handle a setting with rendering or timer side effects.
         bool ApplySetting(const AppSettingsPolicy::Action& action);
@@ -111,6 +111,7 @@ namespace OIV
         // as public API or adding one forwarding interface per setting.
         friend class Viewer;
         void ScheduleCompletions();
+        void StartInitialFolderIndex(LLUtils::native_string_type file, LLUtils::native_string_type folder);
         std::unique_ptr<IFileWatcher> fOwnedWatcher;
         std::optional<ImageResidencyCache> fOwnedResidency;
         IFileWatcher::FolderID fConfigurationFolderID{};
@@ -134,6 +135,9 @@ namespace OIV
         std::set<LLUtils::native_string_type> fKnownFileTypesSet;
         LLUtils::native_string_type fKnownFileTypes;
         LLUtils::native_string_type fPendingFolderLoad;
+        std::jthread fInitialFolderWorker;
+        std::vector<IFileWatcher::FileChangedEventArgs> fInitialFolderChanges;
+        std::optional<InitialFolderIndex> fDeferredInitialFolderIndex;
         std::atomic_bool fIsColorThreadRunning = false;
         std::thread fCountingColorsThread;
         IFileWatcher::OnFileChangedEventArgsEvent::Subscription fFileWatchSubscription;

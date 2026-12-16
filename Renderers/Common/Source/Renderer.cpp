@@ -102,6 +102,10 @@ namespace OIV
     {
         fBackend->SetViewParams(p);
     }
+    void Renderer::SetInteractiveResize(bool active)
+    {
+        fBackend->SetInteractiveResize(active);
+    }
     void Renderer::SetFilterLevel(OIV::FilterType f)
     {
         fBackend->SetFilterLevel(f);

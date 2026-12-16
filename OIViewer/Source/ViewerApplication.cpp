@@ -308,9 +308,9 @@ namespace OIV
     }
 
     void ViewerApplication::Init(LLUtils::native_string_type path, const RendererOptions& options,
-                                 bool profileThumbnailScroll, std::filesystem::path profileMarkerPath,
-                                 bool profileThumbnailScrollBarDrag)
+                                 bool deferSwapChainResize)
     {
+        fViewer.SetDeferSwapChainResize(deferSwapChainResize);
         fViewer.Init(std::move(path), options, WindowConfig());
         auto showStateEvents = fViewer.fWindow.GetWindow().Listen(
             [this](const LWS::AnyEvent& event)
@@ -321,8 +321,6 @@ namespace OIV
             });
         if (showStateEvents)
             fMainShowStateConnection = std::move(*showStateEvents);
-        if (profileThumbnailScroll)
-            fViewer.StartThumbnailScrollProfile(std::move(profileMarkerPath), profileThumbnailScrollBarDrag);
     }
     LWS::LoopResult ViewerApplication::Run()
     {

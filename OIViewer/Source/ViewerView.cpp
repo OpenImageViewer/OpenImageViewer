@@ -3,6 +3,7 @@
 #include <thread>
 #include <future>
 #include <cassert>
+#include <chrono>
 
 #include "Viewer.h"
 
@@ -75,6 +76,10 @@ namespace OIV
     void Viewer::DelayResamplingCallback()
     {
         fTimerNoActiveZoom.SetInterval(0);
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        if (fResizeInProgress)
+            return;
+#endif
         fSession.fImageState.SetResample(fSession.fDownScalingTechnique == DownscalingTechnique::Software);
         fSession.fImageState.RefreshScreenSpace();
         UpdateMainRenderImages();
@@ -375,6 +380,10 @@ namespace OIV
 
     void Viewer::QueueResampling()
     {
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        if (fResizeInProgress)
+            return;
+#endif
         if (GetResamplingEnabled() && IsImageOpen() &&
             (fSession.fDownScalingTechnique == DownscalingTechnique::Software || fSession.fImageState.IsDownscaled()))
         {
@@ -521,7 +530,11 @@ namespace OIV
             const LLUtils::PointI32 point{size.x, size.y};
             fVirtualStatusBar.ClientSizeChanged(point);
 
-            fMessageManager->OnWindowSizeChange(size);
+#ifdef LWS_HAS_WAYLAND_BACKEND
+            // Keep the current message texture during the drag. Rewrap once for the final canvas width.
+            if (!fResizeInProgress)
+#endif
+                fMessageManager->OnWindowSizeChange(size);
         }
     }
 

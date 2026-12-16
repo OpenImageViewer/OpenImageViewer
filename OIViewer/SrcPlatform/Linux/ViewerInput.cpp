@@ -77,7 +77,9 @@ namespace OIV
         }
         if (const auto* wheel = std::get_if<LWS::EventMouseWheel>(&eventData))
         {
-            fMouseInput->Wheel(wheel->steps(), fWindow.GetCanvasWindow().IsMouseInClientRect());
+            // LWS routes wheel events only after hit-testing the canvas surface. Do not gate
+            // them on the cached enter/leave state, which can lag a Wayland surface relayout.
+            fMouseInput->Wheel(wheel->steps(), true);
             return 1;
         }
 

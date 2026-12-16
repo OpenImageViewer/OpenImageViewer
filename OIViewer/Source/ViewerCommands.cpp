@@ -266,6 +266,13 @@ namespace OIV
             ApplyInterface(true);
             fRefreshOperation.Queue();
         }
+        else if (type == "reloadCurrentFile" && fSession.fBrowseSessionController != nullptr)
+            fSession.fBrowseSessionController->RequestCurrentFileReload();
+        else if (type == "reloadFolder" && fSession.fBrowseSessionController != nullptr)
+        {
+            fSession.fBrowseSessionController->RequestFolderReload();
+            RefreshThumbnailFiles();
+        }
 
         if (fullscreenModeChanged == true)
         {

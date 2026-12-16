@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <OIVShared/RecursiveDelayOp.h>
+#include <stdexcept>
 
 TEST_CASE("RecursiveDelayedOp delays callbacks until the outer operation ends", "[Shared]")
 {
@@ -18,4 +19,18 @@ TEST_CASE("RecursiveDelayedOp delays callbacks until the outer operation ends", 
     operation.Begin();
     operation.End(false);
     REQUIRE(callbackCount == 1);
+}
+
+TEST_CASE("A failed refresh batch does not suppress future refreshes", "[Shared]")
+{
+    int callbacks = 0;
+    OIV::RecursiveDelayedOp operation([&] { ++callbacks; });
+    REQUIRE_THROWS_AS(operation.Run([&]
+    {
+        operation.Queue();
+        throw std::runtime_error("Layout failed");
+    }, false), std::runtime_error);
+    CHECK(callbacks == 0);
+    operation.Queue();
+    CHECK(callbacks == 1);
 }

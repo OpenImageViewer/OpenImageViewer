@@ -69,6 +69,25 @@ TEST_CASE("CLI accepts space-separated adapter values", "[cli]")
     CHECK_FALSE(OIV::ShouldForwardInput(options));
 }
 
+#ifdef LWS_HAS_WAYLAND_BACKEND
+TEST_CASE("CLI keeps resize rendering mode local to the selected instance", "[cli][resize]")
+{
+    const auto deferred = std::get<OIV::CommandLineParameters>(
+        Parse({LLUTILS_TEXT("--resize-rendering=deferred"), LLUTILS_TEXT("image.png")}));
+    CHECK(deferred.resizeRendering == OIV::ResizeRenderingMode::Deferred);
+    CHECK_FALSE(OIV::ShouldForwardInput(deferred));
+
+    const auto immediate = std::get<OIV::CommandLineParameters>(
+        Parse({LLUTILS_TEXT("--resize-rendering"), LLUTILS_TEXT("IMMEDIATE"), LLUTILS_TEXT("image.png")}));
+    CHECK(immediate.resizeRendering == OIV::ResizeRenderingMode::Immediate);
+    CHECK_FALSE(OIV::ShouldForwardInput(immediate));
+
+    const auto invalid = Parse({LLUTILS_TEXT("--resize-rendering=unknown")});
+    REQUIRE(std::holds_alternative<OIV::CommandLineExit>(invalid));
+    CHECK(std::get<OIV::CommandLineExit>(invalid).exitCode != 0);
+}
+#endif
+
 TEST_CASE("CLI rejects invalid missing duplicate and deprecated options", "[cli]")
 {
     const std::vector<std::vector<const LLUtils::native_char_type*>> cases{

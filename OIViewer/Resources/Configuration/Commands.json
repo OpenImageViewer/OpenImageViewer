@@ -85,6 +85,18 @@
       "arguments": "type=toggleStatusBar"
     },
     {
+      "GroupID": "ReloadCurrentFile",
+      "DisplayName": "Reload current file",
+      "Name": "cmd_view_state",
+      "arguments": "type=reloadCurrentFile"
+    },
+    {
+      "GroupID": "ReloadFolder",
+      "DisplayName": "Reload folder",
+      "Name": "cmd_view_state",
+      "arguments": "type=reloadFolder"
+    },
+    {
       "GroupID": "ToggleWindowBorders",
       "DisplayName": "Toggle window borders",
       "Name": "cmd_view_state",

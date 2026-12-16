@@ -1,13 +1,17 @@
 #include "Main.h"
 #include "ViewerApplication.h"
 #include <OIVAppCore/UserStorage.h>
+#include <OIVAppCore/AppSettingsPolicy.h>
+#include <OIVAppCore/ConfigurationLoader.h>
 #include "HandledException.h"
+#include "ViewerResources.h"
 #include <LLUtils/Exception.h>
 #include <LLUtils/Logging/Logger.h>
 #include <LLUtils/Logging/LogFileSink.h>
 #include <LLUtils/Logging/LogConsoleSink.h>
 #include <Version.h>
 #include <LWS/Platform.hpp>
+#include <LLUtils/StringUtility.h>
 #ifdef LWS_HAS_WIN32_BACKEND
     #include <LWS/Win32/Platform.hpp>
 #endif
@@ -21,9 +25,10 @@ namespace
     {
       public:
 
-        explicit ViewerLogging(const std::filesystem::path& folder)
+        explicit ViewerLogging(const std::filesystem::path& folder, LLUtils::LogLevel minimumLevel)
         {
             LLUtils::LoggerOptions options;
+            options.globalMinimumLevel = minimumLevel;
             try
             {
                 options.sinks.push_back(
@@ -54,6 +59,23 @@ namespace
     };
 }  // namespace
 
+namespace
+{
+    LLUtils::LogLevel ConfiguredLogLevel(const std::filesystem::path& settingsFile)
+    {
+        const auto settings = OIV::ConfigurationLoader::LoadSettings(settingsFile);
+        const auto found = settings.find("system/loglevel");
+        if (found != settings.end())
+        {
+            const auto action = OIV::AppSettingsPolicy::ParseAction(
+                LLUTILS_TEXT("system/loglevel"), LLUtils::StringUtility::ToNativeString(found->second));
+            if (action.type == OIV::AppSettingsPolicy::ActionType::LogLevel)
+                return action.logLevel;
+        }
+        return LLUtils::LogLevel::Info;
+    }
+}  // namespace
+
 OIV::CommandLineExit RunViewer(const OIV::CommandLineParameters& parameters, ForwardFileCallback forwardFile)
 {
     if (const auto error = OIV::ValidateRendererOptions(parameters.rendering); !error.empty())
@@ -62,7 +84,8 @@ OIV::CommandLineExit RunViewer(const OIV::CommandLineParameters& parameters, For
         return {};
 
     const OIV::StorageSession storage(OIV::UserDirectories::Resolve(), OIV::FormatFullVersion(OIV::CurrentVersion));
-    const ViewerLogging logging(storage.Directories().state);
+    const auto resources = OIV::ResolveViewerResources(storage.Directories());
+    const ViewerLogging logging(storage.Directories().state, ConfiguredLogLevel(resources.settingsFile));
     const auto startupCategory = LLUtils::Logger::RegisterCategory("Startup");
     LL_LOG(startupCategory, LLUtils::LogLevel::Info, "OIViewer {} revision {} ({})",
            OIV::FormatFullVersion(OIV::CurrentVersion), OIV_GIT_SHORT_HASH,
@@ -97,8 +120,8 @@ OIV::CommandLineExit RunViewer(const OIV::CommandLineParameters& parameters, For
     {
         OIV::ViewerApplication viewerApplication(platform, storage.Directories());
         viewerApplication.Init(parameters.inputPath.value_or(LLUtils::native_string_type{}), parameters.rendering,
-                               parameters.profileThumbnailScroll, parameters.profileThumbnailScrollMarker,
-                               parameters.profileThumbnailScrollBarDrag);
+                               parameters.resizeRendering.value_or(OIV::ResizeRenderingMode::Deferred) ==
+                                   OIV::ResizeRenderingMode::Deferred);
         loopResult = viewerApplication.Run();
     }
     if (platform.Shutdown() != LWS::Result::Success)

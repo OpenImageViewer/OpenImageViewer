@@ -31,7 +31,7 @@ namespace OIV
         VKContext& operator=(const VKContext&) = delete;
         ~VKContext();
 
-        static std::vector<RendererAdapter> EnumerateAdapters();
+        std::vector<RendererAdapter> EnumerateAdapters();
         const RendererAdapter& GetSelectedAdapter() const { return fSelectedAdapter; }
         void Init(const CreateParams& params);
         void Purge();
@@ -52,6 +52,7 @@ namespace OIV
 
         void CreateInstance();
         void CreateSurface(void* nativeDisplay, std::uintptr_t window);
+        void EnumeratePhysicalDevices();
         void PickPhysicalDevice(int gpuIndex, const char* adapterName);
         bool IsPhysicalDeviceSuitable(VkPhysicalDevice device, uint32_t& graphicsQueueFamily,
                                       uint32_t& presentQueueFamily) const;
@@ -62,6 +63,15 @@ namespace OIV
         void RecreateSurface();
 
         VkInstance fInstance{VK_NULL_HANDLE};
+        struct PhysicalDeviceInfo
+        {
+            VkPhysicalDevice device{VK_NULL_HANDLE};
+            VkPhysicalDeviceProperties properties{};
+            bool propertiesLoaded{};
+        };
+        // Keep discovery handles alive so Init can add the surface and use the same adapter indices.
+        std::vector<PhysicalDeviceInfo> fPhysicalDevices;
+        bool fPhysicalDevicesEnumerated{};
         VkPhysicalDevice fPhysicalDevice{VK_NULL_HANDLE};
         VkDevice fDevice{VK_NULL_HANDLE};
         VkSurfaceKHR fSurface{VK_NULL_HANDLE};

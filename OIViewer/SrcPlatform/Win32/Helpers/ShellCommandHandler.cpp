@@ -5,11 +5,10 @@
 #include <Windows.h>
 #include <ShlObj.h>
 
+#include <OIVAppCore/GoogleMapsUriPolicy.h>
+
 #include <LLUtils/PlatformUtility.h>
 #include <LLUtils/StringUtility.h>
-
-#include <limits>
-#include <sstream>
 
 namespace OIV
 {
@@ -54,23 +53,13 @@ namespace OIV
         }
         else if (command == "openWithGoogleMaps")
         {
-            if (openedImage != nullptr)
+            const auto uri = GoogleMapsUriPolicy::BuildUri(openedImage);
+            if (uri.has_value())
             {
-                if (openedImage->pixels != nullptr && openedImage->metadata != nullptr &&
-                    openedImage->metadata->exifData.latitude != std::numeric_limits<double>::max())
-                {
-                    const auto& exifData = openedImage->metadata->exifData;
-                    LLUtils::native_stringstream stream;
-                    stream << "https://www.google.com/maps/place/@" << exifData.latitude << "," << exifData.longitude
-                           << ",300m/data=!3m1!1e3";
-
-                    ShellExecute(nullptr, LLUTILS_TEXT("open"), stream.str().c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
-                }
-                else
-                {
-                    result = LLUTILS_TEXT("No geo location data found");
-                }
+                ShellExecute(nullptr, LLUTILS_TEXT("open"), uri->c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
             }
+            else
+                result = LLUTILS_TEXT("No geo location data found");
         }
         else if (command == "containingFolder")
         {

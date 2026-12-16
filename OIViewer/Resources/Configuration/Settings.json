@@ -1,5 +1,6 @@
 {
   "system": {
+    "loglevel": "info",
     "windowsmouseinputsource": "rawinput",
     "reloadsettingsfileifchanged": true
   },
