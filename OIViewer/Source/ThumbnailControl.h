@@ -78,8 +78,6 @@ namespace OIV
 
         LWSUI::ContextMenuItem CreatePopOutMenuItem();
 
-        void DispatchProfileScrollBarInput(double value, bool begin, bool end);
-        void DispatchProfileWheelInput(float steps);
         void ShowZoomOverlay();
         LWS::BitmapSharedPtr GetOpaqueBitmap(const LWS::BitmapSharedPtr& bitmap);
         [[nodiscard]] float ScaledItemWidth() const { return ItemWidth * fDisplayScale; }

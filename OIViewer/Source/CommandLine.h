@@ -2,7 +2,6 @@
 
 #include <RendererDiscovery.h>
 #include <LLUtils/StringDefs.h>
-#include <filesystem>
 #include <optional>
 #include <variant>
 
@@ -19,9 +18,6 @@ namespace OIV
         std::optional<LLUtils::native_string_type> inputPath;
         RendererOptions rendering;
         std::optional<ResizeRenderingMode> resizeRendering;
-        bool profileThumbnailScroll{};
-        bool profileThumbnailScrollBarDrag{};
-        std::filesystem::path profileThumbnailScrollMarker;
     };
 
     // Output text is UTF-8; platform entry points handle console encoding.

@@ -263,8 +263,6 @@ namespace OIV
         void UpdateThumbnailResidencyIndicators();
         void OnThumbnailResidencyChanged(const ImageResidencyChanged& change);
         LWS::BitmapSharedPtr GetThumbnailBitmap(const ImageResidencyCacheValue& image);
-        void StartThumbnailScrollProfile(std::filesystem::path markerPath, bool scrollbarDrag);
-        void OnThumbnailScrollProfileTimer();
         void OpenThumbnailPopout();
         void UpdateThumbnailPopoutSnapping();
         void QueueWindowLayoutSave();
@@ -575,17 +573,6 @@ namespace OIV
         LWS::Timer fSequencerTimer;
         LWS::Timer fThumbnailAnimationTimer;
         LWS::Timer fLayoutSaveTimer;
-        LWS::Timer fThumbnailScrollProfileTimer;
-        std::chrono::steady_clock::time_point fThumbnailScrollProfileWarmupStart{}, fThumbnailScrollProfileStart{};
-        std::chrono::steady_clock::time_point fThumbnailScrollProfileLastProgress{};
-        uint64_t fThumbnailScrollProfileInputCount{};
-        bool fThumbnailScrollProfileWarmupStarted{}, fThumbnailScrollProfileMeasured{};
-        bool fThumbnailScrollProfileWarmupSettled{};
-        bool fThumbnailScrollProfileWarmupReady{};
-        size_t fThumbnailScrollProfileResidentCount{}, fThumbnailScrollProfileFailedCount{};
-        bool fThumbnailScrollProfileBarDrag{};
-        bool fThumbnailScrollProfileDragging{};
-        std::filesystem::path fThumbnailScrollProfileMarkerPath;
         struct UiLifetime
         {
         };

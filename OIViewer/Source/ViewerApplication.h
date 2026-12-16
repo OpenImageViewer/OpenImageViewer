@@ -18,8 +18,7 @@ namespace OIV
         ViewerApplication(LWS::PlatformContext& platform, const UserDirectories& directories);
         ~ViewerApplication();
         void Init(LLUtils::native_string_type path, const RendererOptions& options = {},
-                  bool profileThumbnailScroll = false, std::filesystem::path profileMarkerPath = {},
-                  bool profileThumbnailScrollBarDrag = false, bool deferSwapChainResize = true);
+                  bool deferSwapChainResize = true);
         LWS::LoopResult Run();
         static LWS::Handle FindTrayBarWindow();
 
