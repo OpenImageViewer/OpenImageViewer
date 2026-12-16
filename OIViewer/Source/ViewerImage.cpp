@@ -887,6 +887,11 @@ namespace OIV
                                                          LWS::WindowStyle::ResizableBorder,
                                            .showState  = fLayout.thumbnailMaximized ? LWS::WindowShowState::Maximized
                                                                                     : LWS::WindowShowState::Restored};
+#ifdef LWS_HAS_WAYLAND_BACKEND
+            // The UI host repaints the full client area after every resize. Avoid submitting a blank
+            // background surface before that frame is ready.
+            popoutConfig.eraseBackground = false;
+#endif
             fThumbnailPopoutLastShowState = popoutConfig.showState;
 #ifdef LWS_HAS_WIN32_BACKEND
             popoutConfig.position.reset();
