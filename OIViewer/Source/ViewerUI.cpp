@@ -113,7 +113,6 @@ namespace OIV
 #endif
             fSequencerTimer.SetInterval(0);
             fThumbnailAnimationTimer.SetInterval(0);
-            fThumbnailScrollProfileTimer.SetInterval(0);
             fTimerSlideShow.SetInterval(0);
             fSettingsReloadTimer.SetInterval(0);
             fKeyBindingsReloadTimer.SetInterval(0);
@@ -226,8 +225,7 @@ namespace OIV
           fClipboardHelper(platform), fTimerNoActiveZoom(platform), fTimerNavigation(platform),
           fFreeType(std::make_unique<FreeType::FreeTypeConnector>()),
           fLabelManager(fFreeType.get(), fResources / "Fonts" / "CascadiaCode.ttf"), fContextMenuTimer(platform),
-          fSequencerTimer(platform), fThumbnailAnimationTimer(platform), fLayoutSaveTimer(platform),
-          fThumbnailScrollProfileTimer(platform)
+          fSequencerTimer(platform), fThumbnailAnimationTimer(platform), fLayoutSaveTimer(platform)
 
     {
         InitializePlatformState();

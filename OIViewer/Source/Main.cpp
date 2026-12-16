@@ -97,8 +97,6 @@ OIV::CommandLineExit RunViewer(const OIV::CommandLineParameters& parameters, For
     {
         OIV::ViewerApplication viewerApplication(platform, storage.Directories());
         viewerApplication.Init(parameters.inputPath.value_or(LLUtils::native_string_type{}), parameters.rendering,
-                               parameters.profileThumbnailScroll, parameters.profileThumbnailScrollMarker,
-                               parameters.profileThumbnailScrollBarDrag,
                                parameters.resizeRendering.value_or(OIV::ResizeRenderingMode::Deferred) ==
                                    OIV::ResizeRenderingMode::Deferred);
         loopResult = viewerApplication.Run();

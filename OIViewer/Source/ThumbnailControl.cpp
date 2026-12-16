@@ -408,32 +408,4 @@ namespace OIV
         return LWSUI::TileView::HandleNavigationKey(input);
     }
 
-    void ThumbnailControl::DispatchProfileScrollBarInput(double value, bool begin, bool end)
-    {
-        if (IsSingleRow() || Files().empty() || !std::isfinite(value))
-            return;
-        auto& bar         = ScrollBarControl();
-        const auto bounds = bar.Bounds();
-        if (bounds.height <= 1 || bounds.width <= 0)
-            return;
-        const double rowPitch  = ScaledItemHeight() + ScaledGap();
-        const double totalRows = std::ceil(double(Files().size()) / ColumnCount());
-        const double page = totalRows == 0 ? 1.0 : std::min(1.0, double(ViewportHeight()) / (rowPitch * totalRows));
-        const float thumbLength = std::min(bounds.height,
-                                           std::max(std::min(bar.Style().scrollbarMinThumb, bounds.height / 2),
-                                                    bounds.height * static_cast<float>(page)));
-        const float centerX     = bounds.x + bounds.width / 2;
-        const auto thumbCenter  = [&](double normalized)
-        { return bounds.y + static_cast<float>(normalized) * (bounds.height - thumbLength) + thumbLength / 2; };
-        if (begin)
-            bar.Dispatch({.kind = LWSUI::InputKind::Down, .x = centerX, .y = thumbCenter(bar.Value())});
-        bar.Dispatch({.kind = LWSUI::InputKind::Move, .x = centerX, .y = thumbCenter(std::clamp(value, 0.0, 1.0))});
-        if (end)
-            bar.Dispatch({.kind = LWSUI::InputKind::Up, .x = centerX, .y = thumbCenter(std::clamp(value, 0.0, 1.0))});
-    }
-
-    void ThumbnailControl::DispatchProfileWheelInput(float steps)
-    {
-        Dispatch({.kind = LWSUI::InputKind::Wheel, .wheel = steps});
-    }
 }  // namespace OIV
