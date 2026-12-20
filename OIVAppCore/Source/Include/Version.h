@@ -4,7 +4,7 @@
 #include <string>
 
 inline constexpr int OIV_VERSION_MAJOR = 0;
-inline constexpr int OIV_VERSION_MINOR = 18;
+inline constexpr int OIV_VERSION_MINOR = 19;
 inline constexpr int OIV_VERSION_PATCH = 0;
 
 /// Fallback for builds that do not provide Git-derived revision metadata.
