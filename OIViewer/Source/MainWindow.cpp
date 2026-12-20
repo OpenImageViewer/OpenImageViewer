@@ -204,6 +204,7 @@ namespace OIV
             title->hitTestVisible    = false;
             title->verticalAlignment = LWSUI::Alignment::Center;
             title->trimming          = LWSUI::TextTrimming::Ellipsis;
+            title->textDirection    = LWSUI::TextDirection::LeftToRight;
             fTitleLabel              = title.get();
             auto caption             = std::make_unique<LWSUI::Panel>(std::move(title));
             caption->paintBackground = false;
