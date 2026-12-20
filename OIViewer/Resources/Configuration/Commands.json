@@ -331,12 +331,6 @@
       "arguments": "cmd=openWith;app=C:/Users/Nicker/AppData/Local/Vivaldi/Application/vivaldi.exe"
     },
     {
-      "GroupID": "OpenLocationInGoogleMaps",
-      "DisplayName": "Open in google maps",
-      "Name": "cmd_shell",
-      "arguments": "cmd=openWithGoogleMaps"
-    },
-    {
       "GroupID": "CopySelectedAreaToClipboard",
       "DisplayName": "Copy selected area to clipboard",
       "Name": "cmd_copyToClipboard",

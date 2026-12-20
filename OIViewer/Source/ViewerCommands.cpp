@@ -841,8 +841,7 @@ namespace OIV
 
     void Viewer::CMD_Shell(const CommandManager::CommandRequest& request, CommandManager::CommandResult& result)
     {
-        result.resValue = ShellCommandHandler::Execute(request, GetOpenedFileName(),
-                                                       fSession.fImageState.GetOpenedImage());
+        result.resValue = ShellCommandHandler::Execute(request, GetOpenedFileName());
     }
 
     template <typename T>
