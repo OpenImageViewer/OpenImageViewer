@@ -324,6 +324,7 @@ namespace OIV
         OperationResult CutSelectedArea();
         void UnloadOpenedImaged();
         void DeleteFile(const LLUtils::native_string_type& fileName, bool permanently);
+        bool RemoveMissingThumbnailFile(const LLUtils::native_string_type& fileName);
         void ConfigureThumbnailContextMenu(ThumbnailControl& control);
         void RefreshImage();
         void DisplayOpenedFileName();
@@ -549,7 +550,6 @@ namespace OIV
         LLUtils::Event<void(size_t)>::Subscription fThumbnailSelectionSubscription;
         LLUtils::Event<void(double, bool&)>::Subscription fSubImageAltWheelSubscription;
         LWSUI::Event<void(const LWSUI::Input&, bool&)>::Connection fThumbnailNavigationConnection;
-        LLUtils::Event<void()>::Subscription fThumbnailPopOutSubscription;
         LWSUI::Event<void()>::Connection fLayoutChangedConnection;
 
         std::unique_ptr<ViewerMouseInput> fMouseInput;

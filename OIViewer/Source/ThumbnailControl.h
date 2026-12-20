@@ -46,7 +46,6 @@ namespace OIV
         [[nodiscard]] float DisplayScale() const { return fDisplayScale; }
         LLUtils::Event<void(size_t)> SelectionChanged;
         LLUtils::Event<void(float)> DisplayScaleChanged;
-        LLUtils::Event<void()> PopOutRequested;
 
       protected:
 
@@ -71,6 +70,14 @@ namespace OIV
             fFileContextMenuProvider = std::move(provider);
         }
 
+        void SetPopOutMenuAction(std::string label, std::function<void()> action)
+        {
+            fPopOutMenuLabel  = std::move(label);
+            fPopOutAction     = std::move(action);
+        }
+
+        LWSUI::ContextMenuItem CreatePopOutMenuItem();
+
         void DispatchProfileScrollBarInput(double value, bool begin, bool end);
         void DispatchProfileWheelInput(float steps);
         void ShowZoomOverlay();
@@ -86,6 +93,8 @@ namespace OIV
         };
         std::vector<LLUtils::native_string_type> fFiles;
         FileContextMenuProvider fFileContextMenuProvider;
+        std::string fPopOutMenuLabel = "Open thumbnails in a separate window";
+        std::function<void()> fPopOutAction;
         std::vector<std::string> fDisplayNames;
         std::vector<LWS::BitmapSharedPtr> fBitmaps;
         std::vector<LWS::BitmapSharedPtr> fOpaqueBitmaps;

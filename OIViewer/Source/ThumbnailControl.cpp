@@ -65,24 +65,12 @@ namespace OIV
                         auto items = fFileContextMenuProvider(fFiles[*index]);
                         if (!items.empty())
                             items.push_back(LWSUI::ContextMenuItem::Separator());
-                        items.push_back(LWSUI::ContextMenuItem{
-                            .label = "Open thumbnails in a separate window",
-                            .action = [this](LWSUI::Control&)
-                            {
-                                if (Host())
-                                    Host()->Post(Handle(), [this](LWSUI::Control&) { PopOutRequested.Raise(); });
-                            }});
+                        items.push_back(CreatePopOutMenuItem());
                         return items;
                     }
                     return std::vector<LWSUI::ContextMenuItem>{};
                 }
-                return std::vector<LWSUI::ContextMenuItem>{LWSUI::ContextMenuItem{
-                    .label = "Open thumbnails in a separate window",
-                    .action = [this](LWSUI::Control&)
-                    {
-                        if (Host())
-                            Host()->Post(Handle(), [this](LWSUI::Control&) { PopOutRequested.Raise(); });
-                    }}};
+                return std::vector<LWSUI::ContextMenuItem>{CreatePopOutMenuItem()};
             });
         fItemActivatedConnection = ItemActivated.Connect(
             [this](size_t index)
@@ -90,6 +78,21 @@ namespace OIV
                 if (index < fFiles.size())
                     SelectionChanged.Raise(index);
             });
+    }
+
+    LWSUI::ContextMenuItem ThumbnailControl::CreatePopOutMenuItem()
+    {
+        return LWSUI::ContextMenuItem{
+            .label = fPopOutMenuLabel,
+            .action = [this](LWSUI::Control&)
+            {
+                if (Host())
+                    Host()->Post(Handle(), [this](LWSUI::Control&)
+                    {
+                        if (fPopOutAction)
+                            fPopOutAction();
+                    });
+            }};
     }
 
     void ThumbnailControl::SetFiles(std::vector<LLUtils::native_string_type> files)

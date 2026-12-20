@@ -182,6 +182,32 @@ namespace OIV
         return StartPendingBrowseRequest(snapshot.folderPath, std::move(snapshot.files), index, direction, false);
     }
 
+    BrowseSessionController::BrowseSessionResult BrowseSessionController::RemoveMissingFile(
+        const LLUtils::native_string_type& fileName)
+    {
+        const auto normalizedFile = NormalizeFileIdentity(fileName);
+        const auto previousSize   = fFolderFileList->GetSize();
+        const auto previousIndex  = fFolderFileList->GetCurrentIndex();
+        fFolderFileList->UpdateFolderFileList(IFileWatcher::FileChangedOp::Remove, normalizedFile, {},
+                                              fCommittedCurrentFile);
+        if (fFolderFileList->GetSize() == previousSize)
+            return {};
+
+        ClearPendingBrowseRequest();
+        if (normalizedFile == fCommittedCurrentFile)
+        {
+            fRemovedFileIndex = previousIndex;
+            fRemovedFile      = normalizedFile;
+            fCommittedCurrentFile.clear();
+            fBrowseResidencyController.InvalidateCurrent();
+            return {BrowseSessionAction::CurrentFileRemoved, normalizedFile, nullptr};
+        }
+
+        if (HasCommittedFolderRepresentation())
+            fBrowseResidencyController.RefreshCommittedCurrent(fFolderFileList->CreateSnapshot());
+        return {};
+    }
+
     bool BrowseSessionController::RequestRemovedFileReplacement(const LLUtils::native_string_type& fileName)
     {
         auto files         = fFolderFileList->CreateSnapshot().files;
