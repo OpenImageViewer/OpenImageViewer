@@ -42,9 +42,7 @@ namespace OIV
 
         if (needrefresh)
         {
-            fRefreshRequest.Begin();
-            UpdateMessagesPosition();
-            fRefreshRequest.End();
+            fRefreshRequest.Run([this] { UpdateMessagesPosition(); });
         }
     }
 

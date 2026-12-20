@@ -25,6 +25,21 @@ namespace OIV
             Begin();
             End();
         }
+        template<typename Action>
+        void Run(Action&& action, bool commit = true)
+        {
+            Begin();
+            try
+            {
+                action();
+            }
+            catch (...)
+            {
+                End(false);
+                throw;
+            }
+            End(commit);
+        }
     private:
         int fCounter = 0;
         Callback fCallback;
