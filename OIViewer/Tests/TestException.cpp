@@ -181,8 +181,8 @@ TEST_CASE("Contextual rethrow retains foreign cause lifetime and type", "[except
     }
     catch (const Exception& error)
     {
-        REQUIRE(error.GetDetails().cause);
-        CHECK_THROWS_AS(std::rethrow_exception(error.GetDetails().cause), std::system_error);
+        REQUIRE(error.GetDetails().nestedException.nested_ptr());
+        CHECK_THROWS_AS(std::rethrow_exception(error.GetDetails().nestedException.nested_ptr()), std::system_error);
     }
     CHECK_THROWS_AS(Exception::Rethrow(Code::RuntimeError, "no catch"), Exception);
     try
@@ -218,14 +218,14 @@ TEST_CASE("Contextual rethrow preserves LLUtils and unknown causes", "[exception
             if (standard)
             {
                 CHECK_THAT(report, ContainsSubstring("inner LLUtils"));
-                CHECK_THROWS_AS(std::rethrow_exception(error.GetDetails().cause), Exception);
+                CHECK_THROWS_AS(std::rethrow_exception(error.GetDetails().nestedException.nested_ptr()), Exception);
             }
             else
             {
                 CHECK_THAT(report, ContainsSubstring("Unknown/non-standard"));
                 try
                 {
-                    std::rethrow_exception(error.GetDetails().cause);
+                    std::rethrow_exception(error.GetDetails().nestedException.nested_ptr());
                 }
                 catch (int value)
                 {
@@ -265,7 +265,7 @@ TEST_CASE("Exception reports bound huge fields without breaking Unicode", "[exce
         huge += "\xf0\x9f\x8c\x8d";
     auto error        = Diagnostic(std::move(huge));
     const auto report = LLUtils::FormatException(error.GetDetails());
-    CHECK(report.size() <= LLUtils::ExceptionFormatting::MaxReportBytes);
+    CHECK(report.size() <= LLUtils::ExceptionFormatting::Detail::MaxReportBytes);
     CHECK_THAT(report, ContainsSubstring("[report truncated]"));
     CHECK_NOTHROW(LLUtils::StringUtility::ToWString(report));
     error = Diagnostic(std::string("bad \xff text"));
@@ -465,7 +465,7 @@ TEST_CASE("Exception thread identity survives copies moves and plain rethrows", 
     {
         CHECK(error.GetDetails().threadId == nativeId);
         CHECK(error.GetDetails().threadRole == Exception::ThreadRole::Main);
-        CHECK_FALSE(error.GetDetails().cause);
+        CHECK_FALSE(error.GetDetails().nestedException.nested_ptr());
     }
     CHECK_THAT(LLUtils::FormatException(Exception::EventArgs{}),
                ContainsSubstring("Thread: unavailable (unknown)\nSource:"));
@@ -526,7 +526,7 @@ TEST_CASE("Main-thread reporting and wrapping retain a worker exception's origin
         CHECK(error.GetDetails().threadId == mainId);
         CHECK(error.GetDetails().threadRole == Exception::ThreadRole::Main);
         // MSVC may copy exception objects during rethrow; the retained origin is checked below.
-        CHECK(error.GetDetails().cause);
+        CHECK(error.GetDetails().nestedException.nested_ptr());
         wrapped = std::current_exception();
     }
     REQUIRE(wrapped);
