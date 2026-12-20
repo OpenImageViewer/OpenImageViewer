@@ -47,6 +47,7 @@ namespace OIV
         void Redraw();
         void Shutdown() noexcept;
         void SetViewParams(const ViewParameters& params);
+        void SetInteractiveResize(bool active);
         void SetFilterLevel(OIV::FilterType filter);
         void SetExposure(const OIV::ColorExposure& exposure);
         void SetSelectionRect(VisualSelectionRect selection);

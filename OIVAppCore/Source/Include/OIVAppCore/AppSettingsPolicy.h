@@ -1,6 +1,7 @@
 #pragma once
 
 #include <LLUtils/StringDefs.h>
+#include <LLUtils/Logging/LogRecord.h>
 
 #include <OIVAppCore/FileReloadPolicy.h>
 #include <OIVAppCore/SequencerPolicy.h>
@@ -76,6 +77,7 @@ namespace OIV
             DeletedFileRemovalMode,
             FileReloadMode,
             ReloadSettingsFileIfChanged,
+            LogLevel,
             WindowsMouseInputSource,
             DefaultSortMode,
             SortDirection,
@@ -93,6 +95,7 @@ namespace OIV
             FileReloadMode fileReloadMode                 = FileReloadMode::None;
             FileSorter::SortType sortType                 = FileSorter::SortType::Name;
             FileSorter::SortDirection sortDirection       = FileSorter::SortDirection::Ascending;
+            LLUtils::LogLevel logLevel                    = LLUtils::LogLevel::Info;
             uint32_t backgroundColorIndex                 = 0;
             LLUtils::native_string_type textValue;
         };

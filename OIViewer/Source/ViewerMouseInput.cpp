@@ -60,6 +60,7 @@ namespace OIV
         if (decision.cancelSelection)
             fOwner.CancelSelection();
         if (decision.pointerLock == MouseGestureController::PointerLockChange::Lock)
+            // Relative motion lets panning continue indefinitely past the desktop edges.
             std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(true);
         if (decision.contextMenuTimer == MouseGestureController::TimerChange::Start)
             fOwner.fContextMenuTimer.SetInterval(ContextMenuDelayMs);

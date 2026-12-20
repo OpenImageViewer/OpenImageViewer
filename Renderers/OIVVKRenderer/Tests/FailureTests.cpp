@@ -98,6 +98,8 @@ namespace
         VkExtent2D createdExtent{};
         int swapChainCreations{};
         int surfaceCreations{};
+        int instanceCreations{};
+        int physicalDeviceEnumerationCalls{};
         int deviceWaits{};
         Failure failure{};
         uintptr_t nextHandle{1};
@@ -277,6 +279,7 @@ extern "C"
     VKAPI_ATTR VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo*, const VkAllocationCallbacks*,
                                                     VkInstance* instance)
     {
+        ++driver.instanceCreations;
         return driver.Create(instance, Failure::Instance);
     }
     VKAPI_ATTR void VKAPI_CALL vkDestroyInstance(VkInstance instance, const VkAllocationCallbacks*)
@@ -307,6 +310,7 @@ extern "C"
     }
     VKAPI_ATTR VkResult VKAPI_CALL vkEnumeratePhysicalDevices(VkInstance, uint32_t* count, VkPhysicalDevice* devices)
     {
+        ++driver.physicalDeviceEnumerationCalls;
         *count = static_cast<uint32_t>(driver.devices.size());
         if (devices != nullptr)
             for (size_t i = 0; i < driver.devices.size(); ++i)
@@ -1177,14 +1181,17 @@ TEST_CASE("Vulkan descriptor pools stay bounded when renderables are replaced", 
 TEST_CASE("Vulkan accepts a suboptimal surface without duplicating the frame", "[vulkan][recovery]")
 {
     driver = {};
+    const bool duringPresent = GENERATE(false, true);
     TestRenderer renderer;
     REQUIRE_NOTHROW(renderer.Init({.container = 1, .cacheDirectory = LLUTILS_TEXT("."), .gpuIndex = -1}));
-    driver.acquireResults = {VK_SUBOPTIMAL_KHR};
-    driver.presentResults = {VK_SUBOPTIMAL_KHR};
+    (duringPresent ? driver.presentResults : driver.acquireResults).push_back(VK_SUBOPTIMAL_KHR);
     REQUIRE_NOTHROW(renderer.Redraw());
     CHECK(driver.acquireAttempts == 1);
     CHECK(driver.presentations == 1);
     CHECK(driver.renderPasses == 1);
+    CHECK(driver.swapChainCreations == 1);
+    REQUIRE_NOTHROW(renderer.Redraw());
+    CHECK(driver.swapChainCreations == 2);
 }
 
 TEST_CASE("Vulkan retries a surface replacement that failed during a capabilities query", "[vulkan][failure]")
@@ -1376,6 +1383,77 @@ TEST_CASE("Vulkan coalesces view changes before rebuilding the swap chain", "[vu
     CHECK(driver.deviceWaits == 1);
 }
 
+TEST_CASE("Vulkan defers swap chain recreation until interactive resize ends", "[vulkan][recovery][resize]")
+{
+    driver = {};
+    TestRenderer renderer;
+    REQUIRE_NOTHROW(renderer.Init({.container = 1, .cacheDirectory = LLUTILS_TEXT("."), .gpuIndex = -1}));
+    REQUIRE_NOTHROW(renderer.Redraw());
+    REQUIRE(driver.swapChainCreations == 1);
+
+    renderer.backend->SetInteractiveResize(true);
+    for (int size : {640, 800, 1024})
+    {
+        REQUIRE_NOTHROW(renderer.SetViewParams({.uViewportSize = {size, size / 2}}));
+        REQUIRE_NOTHROW(renderer.Redraw());
+    }
+    CHECK(driver.swapChainCreations == 1);
+    CHECK(driver.deviceWaits == 0);
+
+    renderer.backend->SetInteractiveResize(false);
+    REQUIRE_NOTHROW(renderer.Redraw());
+    CHECK(driver.swapChainCreations == 2);
+    CHECK(driver.deviceWaits == 1);
+    CHECK(driver.createdExtent.width == 1024);
+    CHECK(driver.createdExtent.height == 512);
+    REQUIRE_NOTHROW(renderer.Redraw());
+    CHECK(driver.swapChainCreations == 2);
+}
+
+TEST_CASE("Vulkan defers suboptimal swap chains but repairs invalid ones during resize", "[vulkan][recovery][resize]")
+{
+    driver = {};
+    const bool duringPresent = GENERATE(false, true);
+    auto& results = duringPresent ? driver.presentResults : driver.acquireResults;
+    TestRenderer renderer;
+    REQUIRE_NOTHROW(renderer.Init({.container = 1, .cacheDirectory = LLUTILS_TEXT("."), .gpuIndex = -1}));
+    REQUIRE_NOTHROW(renderer.Redraw());
+    renderer.backend->SetInteractiveResize(true);
+
+    SECTION("Suboptimal frames keep presenting until resize ends")
+    {
+        results = {VK_SUBOPTIMAL_KHR, VK_SUBOPTIMAL_KHR, VK_SUBOPTIMAL_KHR};
+        for (int i = 0; i < 3; ++i)
+            REQUIRE_NOTHROW(renderer.Redraw());
+        CHECK(driver.presentations == 4);
+        CHECK(driver.swapChainCreations == 1);
+        CHECK(driver.deviceWaits == 0);
+
+        renderer.backend->SetInteractiveResize(false);
+        REQUIRE_NOTHROW(renderer.Redraw());
+        CHECK(driver.swapChainCreations == 2);
+        CHECK(driver.deviceWaits == 1);
+        REQUIRE_NOTHROW(renderer.Redraw());
+        CHECK(driver.swapChainCreations == 2);
+    }
+    SECTION("Invalid surfaces recover within the same redraw")
+    {
+        const VkResult invalidation = GENERATE(VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_SURFACE_LOST_KHR);
+        results = {VK_SUBOPTIMAL_KHR, invalidation};
+        REQUIRE_NOTHROW(renderer.Redraw());
+        CHECK(driver.swapChainCreations == 1);
+        REQUIRE_NOTHROW(renderer.Redraw());
+        CHECK(driver.presentations == 3);
+        CHECK(driver.swapChainCreations == 2);
+        CHECK(driver.deviceWaits == 1);
+        renderer.backend->SetInteractiveResize(false);
+        REQUIRE_NOTHROW(renderer.Redraw());
+        CHECK(driver.swapChainCreations == 2);
+    }
+    CHECK(driver.invalidWaits == 0);
+    CHECK(driver.invalidAcquires == 0);
+}
+
 TEST_CASE("Vulkan defers zero-sized views and restores the same previous size", "[vulkan][recovery]")
 {
     driver = {};
@@ -1561,24 +1639,43 @@ TEST_CASE("Vulkan reports each adapter's acceleration and enumeration index with
                       {.type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU},
                       {.type = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU},
                       {.type = VK_PHYSICAL_DEVICE_TYPE_OTHER}};
-    TestRenderer renderer;
-    const auto adapters = renderer.EnumerateAdapters();
-    REQUIRE(adapters.size() == 4);
-    CHECK(adapters[0].acceleration == OIV::Acceleration::Software);
-    CHECK(adapters[1].acceleration == OIV::Acceleration::Hardware);
-    CHECK(adapters[2].preferred);
-    CHECK(adapters[3].acceleration == OIV::Acceleration::Unknown);
-    for (size_t i = 0; i < adapters.size(); ++i)
-        CHECK(adapters[i].index == static_cast<int>(i));
-    const auto& selected = renderer.GetSelectedAdapter();
-    CHECK(selected.index == -1);
-    CHECK(selected.name.empty());
-    CHECK(selected.apiVersion.empty());
-    CHECK(selected.driverVersion.empty());
-    CHECK(selected.vendorId == 0);
-    CHECK(selected.acceleration == OIV::Acceleration::Unknown);
-    CHECK_FALSE(selected.preferred);
+    {
+        TestRenderer renderer;
+        const auto adapters = renderer.EnumerateAdapters();
+        REQUIRE(adapters.size() == 4);
+        CHECK(adapters[0].acceleration == OIV::Acceleration::Software);
+        CHECK(adapters[1].acceleration == OIV::Acceleration::Hardware);
+        CHECK(adapters[2].preferred);
+        CHECK(adapters[3].acceleration == OIV::Acceleration::Unknown);
+        for (size_t i = 0; i < adapters.size(); ++i)
+            CHECK(adapters[i].index == static_cast<int>(i));
+        const auto& selected = renderer.GetSelectedAdapter();
+        CHECK(selected.index == -1);
+        CHECK(selected.name.empty());
+        CHECK(selected.apiVersion.empty());
+        CHECK(selected.driverVersion.empty());
+        CHECK(selected.vendorId == 0);
+        CHECK(selected.acceleration == OIV::Acceleration::Unknown);
+        CHECK_FALSE(selected.preferred);
+        CHECK(driver.instanceCreations == 1);
+        CHECK(driver.physicalDeviceEnumerationCalls == 2);
+    }
     CHECK(driver.objects.empty());
+}
+
+TEST_CASE("Vulkan Init reuses adapter discovery instance and physical-device list", "[vulkan][selection]")
+{
+    driver            = {};
+    driver.devices    = {{.type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU}};
+    driver.zeroExtent = true;
+    TestRenderer renderer;
+    REQUIRE(renderer.EnumerateAdapters().size() == 1);
+    REQUIRE(driver.instanceCreations == 1);
+    REQUIRE(driver.physicalDeviceEnumerationCalls == 2);
+
+    REQUIRE_NOTHROW(renderer.Init({.container = 1, .cacheDirectory = LLUTILS_TEXT("."), .gpuIndex = 0}));
+    CHECK(driver.instanceCreations == 1);
+    CHECK(driver.physicalDeviceEnumerationCalls == 2);
 }
 
 TEST_CASE("Common Vulkan presentation retries revisions and reuses unchanged uploads", "[vulkan][revision]")

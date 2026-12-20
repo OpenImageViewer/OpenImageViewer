@@ -112,6 +112,27 @@ namespace OIV
             }
             return action;
         }
+        if (key == LLUTILS_TEXT("system/loglevel"))
+        {
+            Action action{.type = ActionType::LogLevel};
+            if (value == LLUTILS_TEXT("trace"))
+                action.logLevel = LLUtils::LogLevel::Trace;
+            else if (value == LLUTILS_TEXT("debug"))
+                action.logLevel = LLUtils::LogLevel::Debug;
+            else if (value == LLUTILS_TEXT("info"))
+                action.logLevel = LLUtils::LogLevel::Info;
+            else if (value == LLUTILS_TEXT("warning"))
+                action.logLevel = LLUtils::LogLevel::Warning;
+            else if (value == LLUTILS_TEXT("error"))
+                action.logLevel = LLUtils::LogLevel::Error;
+            else if (value == LLUTILS_TEXT("critical"))
+                action.logLevel = LLUtils::LogLevel::Critical;
+            else if (value == LLUTILS_TEXT("off"))
+                action.logLevel = LLUtils::LogLevel::Off;
+            else
+                action.type = ActionType::None;
+            return action;
+        }
         if (key == LLUTILS_TEXT("viewsettings/imagemargins/x"))
             return {ActionType::ImageMarginX, ParseFloat(value)};
         if (key == LLUTILS_TEXT("viewsettings/imagemargins/y"))

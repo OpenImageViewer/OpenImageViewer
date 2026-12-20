@@ -97,6 +97,17 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(tests_status_notifier PRIVATE Catch2::Catch2WithMain PkgConfig::GIOUnix oivviewer)
     add_test(NAME oiviewer.status_notifier COMMAND tests_status_notifier --reporter compact)
 
+    add_executable(tests_linux_shell_commands
+        Linux/ShellCommandHandlerTestMain.cpp
+        Linux/TestShellCommandHandlerIntegration.cpp
+    )
+    target_include_directories(tests_linux_shell_commands PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Source"
+    )
+    target_link_libraries(tests_linux_shell_commands PRIVATE Catch2::Catch2 oivviewer)
+    add_test(NAME oiviewer.linux_shell_commands COMMAND tests_linux_shell_commands --reporter compact)
+
     pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
     add_executable(tests_file_associations
         Linux/FileAssociationTests.cpp

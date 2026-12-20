@@ -34,6 +34,7 @@ namespace OIV
         LInput::RawInput::OnInputType::Subscription inputSubscription;
         LInput::KeyBindings<BindingElement> keyBindings;
         std::bitset<256> hostKeys;
+        std::bitset<256> consumedShortcutKeys;
     };
 
 }  // namespace OIV

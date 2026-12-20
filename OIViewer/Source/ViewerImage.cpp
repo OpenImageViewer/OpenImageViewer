@@ -13,8 +13,10 @@
 #include <unordered_set>
 
 #include "Viewer.h"
+#include "HandledException.h"
 
 #include <Version.h>
+#include <LWS/TextClipboard.hpp>
 #ifdef LWS_HAS_WIN32_BACKEND
     #include <LWS/Win32/WindowExtensions.hpp>
 #endif
@@ -77,7 +79,7 @@ namespace OIV
         // existing sequencing. Thumbnail background generation serializes its async requests below;
         // add bounded draining only if a producer can create a sustained unbounded backlog.
         auto completions = fSession.TakeCompletions();
-        for (const auto& completion : completions)
+        for (auto& completion : completions)
         {
             if (!fIsShuttingDown)
             {
@@ -109,6 +111,7 @@ namespace OIV
     {
         if (fSession.fBrowseSessionController != nullptr)
             fSession.fBrowseSessionController->InvalidateCurrent();
+        DiscardObsoleteInitialFolderIndex();
         fSequencerTimer.SetInterval(0);
         fSession.fSequencerPolicy.Reset();
         fSession.fImageState.ClearAll();
@@ -209,7 +212,12 @@ namespace OIV
         const LLUtils::OperationScope operation(loadResult.operationId.value ? loadResult.operationId
                                                                              : LLUtils::OperationScope::Current());
         if (loadResult.status == ImageLoadStatus::FolderLoadQueued)
+        {
+            if (fSession.fBrowseSessionController)
+                fSession.fBrowseSessionController->DiscardInitialFolderIndexResult();
+            DiscardObsoleteInitialFolderIndex();
             return true;
+        }
 
         if (loadResult.status == ImageLoadStatus::NoSupportedFiles)
             return false;
@@ -238,6 +246,7 @@ namespace OIV
                     }
                     return false;
                 }
+                DiscardObsoleteInitialFolderIndex();
                 RefreshThumbnailFiles();
             }
 
@@ -456,6 +465,24 @@ namespace OIV
         UpdateTitle();
     }
 
+    bool Viewer::RemoveMissingThumbnailFile(const LLUtils::native_string_type& fileName)
+    {
+        if (!fSession.fBrowseSessionController)
+            return false;
+
+        std::error_code error;
+        if (std::filesystem::exists(std::filesystem::path(fileName), error) || error)
+            return false;
+
+        const auto result = fSession.fBrowseSessionController->RemoveMissingFile(fileName);
+        RefreshThumbnailFiles();
+        if (result.action == BrowseSessionController::BrowseSessionAction::Ignore)
+            UpdateTitle();
+        else
+            ApplyBrowseSessionResult(result);
+        return true;
+    }
+
     void Viewer::OnFileChangedImpl(const IFileWatcher::FileChangedEventArgs* fileChangedEventArgsPtr)
     {
         auto fileChangedEventArgs  = *fileChangedEventArgsPtr;
@@ -561,8 +588,8 @@ namespace OIV
             UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
             return;
         }
-        const auto previousFiles = fWindow.GetThumbnailControl().Files();
-        if (fSession.fImageResidencyCache)
+        const auto& previousFiles = fWindow.GetThumbnailControl().Files();
+        if (fSession.fImageResidencyCache && !previousFiles.empty())
         {
             std::unordered_set<LLUtils::native_string_view> currentFiles;
             currentFiles.reserve(files.size());
@@ -622,6 +649,15 @@ namespace OIV
                                                                      : fWindow.GetThumbnailControl();
         const auto& files = control.Files();
         if (files.empty())
+            return;
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        if (fResizeInProgress)
+        {
+            fThumbnailWorkDeferred = true;
+            return;
+        }
+#endif
+        if (viewport.first >= std::min(files.size(), viewport.last))
             return;
         const size_t first = viewport.first > viewport.padding ? viewport.first - viewport.padding : 0;
         const size_t last  = std::min(files.size(), viewport.last + viewport.padding);
@@ -692,183 +728,15 @@ namespace OIV
         UpdateThumbnailResidencyIndicators();
     }
 
-    void Viewer::StartThumbnailScrollProfile(std::filesystem::path markerPath, bool scrollbarDrag)
-    {
-        fThumbnailScrollProfileMarkerPath = std::move(markerPath);
-        fThumbnailScrollProfileBarDrag    = scrollbarDrag;
-        fShowThumbnailPanel               = true;
-        fWindow.SetShowThumbnailControl(true);
-        std::ignore = fThumbnailScrollProfileTimer.SetTargetWindow(&fWindow.GetWindow());
-        fThumbnailScrollProfileTimer.SetCallback(MakeSafeCallback([this] { OnThumbnailScrollProfileTimer(); }));
-        fThumbnailScrollProfileTimer.SetInterval(250);
-    }
-
-    void Viewer::OnThumbnailScrollProfileTimer()
-    {
-        auto& thumbnails = fWindow.GetThumbnailControl();
-        if (!fThumbnailScrollProfileWarmupStarted)
-        {
-            if (!thumbnails.Visible() || thumbnails.Files().size() < 2)
-            {
-                fThumbnailScrollProfileTimer.SetInterval(250);
-                return;
-            }
-            auto* scrollBar = dynamic_cast<LWSUI::ScrollBar*>(thumbnails.Content());
-            if (!scrollBar || !scrollBar->Visible() || scrollBar->GetOrientation() != LWSUI::Orientation::Vertical)
-            {
-                std::fprintf(stderr, "THUMBNAIL_SCROLL_PROFILE_ERROR=vertical scrollbar unavailable\n");
-                std::fflush(stderr);
-                std::ofstream(fThumbnailScrollProfileMarkerPath) << "ERROR vertical scrollbar unavailable\n";
-                fThumbnailScrollProfileTimer.SetInterval(0);
-                fPlatform.RequestQuit();
-                return;
-            }
-            thumbnails.SetSmoothScroll(true);
-            fGenerateOffscreenThumbnails         = true;
-            fThumbnailScrollProfileWarmupStart   = std::chrono::steady_clock::now();
-            fThumbnailScrollProfileWarmupStarted = true;
-            UpdateThumbnailRequests(thumbnails.GetViewport());
-            fThumbnailScrollProfileTimer.SetInterval(100);
-        }
-
-        constexpr auto warmupLimit    = std::chrono::seconds(180);
-        constexpr auto resourceWarmup = std::chrono::seconds(16);
-        constexpr auto sampleDuration = std::chrono::seconds(20);
-        const auto now                = std::chrono::steady_clock::now();
-        const auto warmupElapsed      = now - fThumbnailScrollProfileWarmupStart;
-        const double scrollElapsed    = fThumbnailScrollProfileMeasured
-                                            ? std::chrono::duration<double>(now - fThumbnailScrollProfileStart).count()
-                                            : 0.0;
-        if (fThumbnailScrollProfileMeasured)
-        {
-            if (fThumbnailScrollProfileBarDrag)
-            {
-                const double phase = std::fmod(scrollElapsed / 8.0, 2.0);
-                const double value = phase < 1.0 ? phase : 2.0 - phase;
-                thumbnails.DispatchProfileScrollBarInput(value, !fThumbnailScrollProfileDragging, false);
-                fThumbnailScrollProfileDragging = true;
-            }
-            else
-            {
-                const double phase = std::fmod(scrollElapsed / 4.0, 2.0);
-                thumbnails.DispatchProfileWheelInput(phase < 1.0 ? -.08f : .08f);
-            }
-        }
-        else if (fThumbnailScrollProfileWarmupReady && !fThumbnailScrollProfileWarmupSettled &&
-                 now - fThumbnailScrollProfileStart < resourceWarmup)
-        {
-            // Sweep the fully resident folder once in each direction before marking the measured interval. This
-            // warms the drawing backend's per-image resources without mixing decode or first-use uploads into it.
-            const double phase = std::fmod(
-                std::chrono::duration<double>(now - fThumbnailScrollProfileStart).count() / 8.0, 2.0);
-            const double value = phase < 1.0 ? phase : 2.0 - phase;
-            thumbnails.DispatchProfileScrollBarInput(value, !fThumbnailScrollProfileDragging, false);
-            fThumbnailScrollProfileDragging = true;
-        }
-
-        if (!fThumbnailScrollProfileMeasured)
-        {
-            const auto& files = thumbnails.Files();
-            if (!fThumbnailScrollProfileWarmupSettled)
-            {
-                if (!fThumbnailScrollProfileWarmupReady)
-                {
-                    bool allResolved                     = true;
-                    fThumbnailScrollProfileResidentCount = 0;
-                    fThumbnailScrollProfileFailedCount   = 0;
-                    for (size_t index = 0; index < files.size() && allResolved; ++index)
-                    {
-                        if (thumbnails.HasThumbnail(index))
-                            ++fThumbnailScrollProfileResidentCount;
-                        else if (fSession.fImageResidencyCache->getResidencyState(
-                                     files[index], ImageResidencyCacheItemType::Thumbnail) == ResidencyState::Failed)
-                            ++fThumbnailScrollProfileFailedCount;
-                        else
-                            allResolved = false;
-                    }
-                    fThumbnailScrollProfileWarmupReady = allResolved;
-                    if (allResolved)
-                    {
-                        fThumbnailScrollProfileStart = now;
-                        fThumbnailScrollProfileTimer.SetInterval(16);
-                    }
-                    else if (now - fThumbnailScrollProfileLastProgress >= std::chrono::seconds(5))
-                    {
-                        fThumbnailScrollProfileLastProgress = now;
-                        std::ofstream(fThumbnailScrollProfileMarkerPath)
-                            << "WARMUP resident=" << fThumbnailScrollProfileResidentCount
-                            << " failed=" << fThumbnailScrollProfileFailedCount << " total=" << files.size() << '\n';
-                    }
-                    else if (warmupElapsed >= warmupLimit)
-                    {
-                        std::fprintf(stderr,
-                                     "THUMBNAIL_SCROLL_PROFILE_ERROR=folder thumbnail requests did not settle\n");
-                        std::fflush(stderr);
-                        std::ofstream(fThumbnailScrollProfileMarkerPath)
-                            << "ERROR folder thumbnail requests did not settle resident="
-                            << fThumbnailScrollProfileResidentCount << " failed=" << fThumbnailScrollProfileFailedCount
-                            << " total=" << files.size() << '\n';
-                        fThumbnailScrollProfileTimer.SetInterval(0);
-                        fPlatform.RequestQuit();
-                        return;
-                    }
-                }
-                else if (now - fThumbnailScrollProfileStart >= resourceWarmup)
-                {
-                    fGenerateOffscreenThumbnails = false;
-                    if (fThumbnailScrollProfileDragging)
-                    {
-                        thumbnails.DispatchProfileScrollBarInput(0.0, false, true);
-                        fThumbnailScrollProfileDragging = false;
-                    }
-                    fThumbnailScrollProfileStart         = now;
-                    fThumbnailScrollProfileWarmupSettled = true;
-                }
-                if (!fThumbnailScrollProfileWarmupSettled)
-                    return;
-            }
-
-            if (now - fThumbnailScrollProfileStart >= std::chrono::seconds(2))
-            {
-                fThumbnailScrollProfileStart      = now;
-                fThumbnailScrollProfileInputCount = 0;
-                fThumbnailScrollProfileMeasured   = true;
-                const char* mode = fThumbnailScrollProfileBarDrag ? "vertical-scrollbar-drag" : "vertical-wheel";
-                std::fprintf(stderr,
-                             "THUMBNAIL_SCROLL_PROFILE_BEGIN mode=%s files=%zu resident=%zu failed=%zu "
-                             "events_per_second_target=62\n",
-                             mode, files.size(), fThumbnailScrollProfileResidentCount,
-                             fThumbnailScrollProfileFailedCount);
-                std::fflush(stderr);
-                std::ofstream(fThumbnailScrollProfileMarkerPath)
-                    << "BEGIN mode=" << mode << " files=" << files.size()
-                    << " resident=" << fThumbnailScrollProfileResidentCount
-                    << " failed=" << fThumbnailScrollProfileFailedCount << " events_per_second_target=62\n";
-            }
-            return;
-        }
-
-        ++fThumbnailScrollProfileInputCount;
-        if (now - fThumbnailScrollProfileStart < sampleDuration)
-            return;
-
-        std::fprintf(stderr, "THUMBNAIL_SCROLL_PROFILE_END events=%llu\n",
-                     static_cast<unsigned long long>(fThumbnailScrollProfileInputCount));
-        std::fflush(stderr);
-        std::ofstream(fThumbnailScrollProfileMarkerPath, std::ios::app)
-            << "END events=" << fThumbnailScrollProfileInputCount << '\n';
-        if (fThumbnailScrollProfileBarDrag && fThumbnailScrollProfileDragging)
-        {
-            const double phase = std::fmod(scrollElapsed / 8.0, 2.0);
-            thumbnails.DispatchProfileScrollBarInput(phase < 1.0 ? phase : 2.0 - phase, false, true);
-            fThumbnailScrollProfileDragging = false;
-        }
-        fThumbnailScrollProfileTimer.SetInterval(0);
-        fPlatform.RequestQuit();
-    }
-
     void Viewer::QueueBackgroundThumbnailBatch()
     {
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        if (fResizeInProgress)
+        {
+            fThumbnailWorkDeferred |= fGenerateOffscreenThumbnails;
+            return;
+        }
+#endif
         const bool popoutVisible = fThumbnailPopoutWindow.IsVisible();
         if (!fGenerateOffscreenThumbnails || (!fShowThumbnailPanel && !popoutVisible) || !fSession.fImageResidencyCache)
             return;
@@ -952,14 +820,35 @@ namespace OIV
 
     void Viewer::ConfigureThumbnailContextMenu(ThumbnailControl& control)
     {
+        const bool isPopoutControl = &control == fThumbnailPopoutControl;
+        control.SetPopOutMenuAction(
+            isPopoutControl ? "Restore thumbnail view" : "Open thumbnails in a separate window",
+            [this, isPopoutControl]
+            {
+                if (isPopoutControl)
+                {
+                    std::ignore                      = fThumbnailPopoutWindow.SetVisible(false);
+                    fThumbnailPopoutRequestedVisible = false;
+                    fShowThumbnailPanel              = true;
+                    fInterface.thumbnailPanel           = true;
+                    fThumbnailPanelVisibilityOverridden = true;
+                    fThumbnailPanelHiddenForEmptyFolder = false;
+                    UpdateThumbnailPanelVisibility();
+                    ApplyInterface(true);
+                    UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+                    QueueWindowLayoutSave();
+                }
+                else
+                    OpenThumbnailPopout();
+            });
         control.SetFileContextMenuProvider(
             [this](const LLUtils::native_string_type& path)
             {
                 const auto copyText =
                     [this](const LLUtils::native_char_type* text, const LLUtils::native_string_type& value)
                 {
-                    if (fClipboardHelper.SetClipboardText(fWindow.GetWindow(), value.c_str()) !=
-                        LWS::ClipboardResult::Success)
+                    const auto utf8Text = LLUtils::StringUtility::ConvertString<std::string>(value);
+                    if (LWS::SetClipboardText(fWindow.GetWindow(), utf8Text) != LWS::ClipboardResult::Success)
                         SetUserMessage(LLUtils::native_string_type(text));
                 };
                 const auto action = [](std::string label, std::function<void()> execute)
@@ -1005,6 +894,9 @@ namespace OIV
                                                          LWS::WindowStyle::ResizableBorder,
                                            .showState  = fLayout.thumbnailMaximized ? LWS::WindowShowState::Maximized
                                                                                     : LWS::WindowShowState::Restored};
+            // The UI host repaints the full client area after every resize. Avoid submitting a blank
+            // background surface before that frame is ready.
+            popoutConfig.eraseBackground = false;
             fThumbnailPopoutLastShowState = popoutConfig.showState;
 #ifdef LWS_HAS_WIN32_BACKEND
             popoutConfig.position.reset();
@@ -1329,10 +1221,87 @@ namespace OIV
             ShowImageInfo();
     }
 
-    void Viewer::OnMessageFromBackgroundThread(const ViewerCompletion& completion)
+    void Viewer::HandleFileChange(const IFileWatcher::FileChangedEventArgs& data, bool refreshThumbnails)
+    {
+        OnFileChangedImpl(&data);
+        if (data.fileOp == IFileWatcher::FileChangedOp::Modified && fSession.fBrowseSessionController &&
+            fSession.fImageResidencyCache &&
+            data.folderID == fSession.fBrowseSessionController->GetActiveFolderID())
+        {
+            const auto changedFile = (std::filesystem::path(data.folder) / data.fileName).native();
+            fSession.fImageResidencyCache->removeResidency(changedFile,
+                                                           ImageResidencyCacheItemType::Thumbnail);
+            const auto clearThumbnail = [&changedFile](ThumbnailControl& control)
+            {
+                const auto& files = control.Files();
+                for (size_t index = 0; index < files.size(); ++index)
+                    if (files[index] == changedFile)
+                        control.SetThumbnail(index, {});
+            };
+            clearThumbnail(fWindow.GetThumbnailControl());
+            if (fThumbnailPopoutControl)
+                clearThumbnail(*fThumbnailPopoutControl);
+
+            if (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible())
+            {
+                auto& control = fThumbnailPopoutWindow.IsVisible() && fThumbnailPopoutControl
+                                    ? *fThumbnailPopoutControl
+                                    : fWindow.GetThumbnailControl();
+                UpdateThumbnailRequests(control.GetViewport());
+            }
+        }
+        BrowseSessionController::BrowseSessionResult result;
+        if (fSession.fBrowseSessionController)
+            result = fSession.fBrowseSessionController->OnFileChanged(data, refreshThumbnails);
+        if (refreshThumbnails && (data.fileOp == IFileWatcher::FileChangedOp::Add ||
+                                  data.fileOp == IFileWatcher::FileChangedOp::Remove ||
+                                  data.fileOp == IFileWatcher::FileChangedOp::Rename))
+            RefreshThumbnailFiles();
+        UpdateTitle();
+        ApplyBrowseSessionResult(result);
+    }
+
+    void Viewer::CompleteInitialFolderIndex(InitialFolderIndex& index)
+    {
+        if (DiscardObsoleteInitialFolderIndex())
+            return;
+        auto changes = std::exchange(fSession.fInitialFolderChanges, {});
+        auto& browse = *fSession.fBrowseSessionController;
+        if (!browse.CompleteInitialFolderIndex(std::move(index.snapshot), index.sortOrder))
+            return;
+        if (index.failure)
+            ReportHandledException(index.failure);
+        // The watch started before enumeration. Replay changes before publishing the thumbnail list.
+        for (const auto& change : changes)
+            HandleFileChange(change, false);
+
+        if (index.openFolder)
+            (void) browse.RequestInitialFolderImage();
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        else if (browse.IsCurrentFile(GetOpenedFileName()) && IsOpenedImageIsAFile())
+        {
+            fStartupPrefetchFile = GetOpenedFileName();
+            if (!fResizeInProgress)
+                fResizeIdleTimer.SetInterval(250);
+        }
+#endif
+        RefreshThumbnailFiles();
+        UpdateTitle();
+    }
+
+    bool Viewer::DiscardObsoleteInitialFolderIndex()
+    {
+        if (fSession.fBrowseSessionController && fSession.fBrowseSessionController->IsInitialFolderIndexPending())
+            return false;
+        fSession.fDeferredInitialFolderIndex.reset();
+        fSession.fInitialFolderChanges.clear();
+        return true;
+    }
+
+    void Viewer::OnMessageFromBackgroundThread(ViewerCompletion& completion)
     {
         std::visit(
-            [this](const auto& data)
+            [this](auto& data)
             {
                 using T = std::decay_t<decltype(data)>;
                 if constexpr (std::is_same_v<T, FileAssociationNotice>)
@@ -1342,42 +1311,11 @@ namespace OIV
                 }
                 else if constexpr (std::is_same_v<T, IFileWatcher::FileChangedEventArgs>)
                 {
-                    OnFileChangedImpl(&data);
-                    if (data.fileOp == IFileWatcher::FileChangedOp::Modified && fSession.fBrowseSessionController &&
-                        fSession.fImageResidencyCache &&
-                        data.folderID == fSession.fBrowseSessionController->GetActiveFolderID())
-                    {
-                        const auto changedFile = (std::filesystem::path(data.folder) / data.fileName).native();
-                        fSession.fImageResidencyCache->removeResidency(changedFile,
-                                                                       ImageResidencyCacheItemType::Thumbnail);
-                        const auto clearThumbnail = [&changedFile](ThumbnailControl& control)
-                        {
-                            const auto& files = control.Files();
-                            for (size_t index = 0; index < files.size(); ++index)
-                                if (files[index] == changedFile)
-                                    control.SetThumbnail(index, {});
-                        };
-                        clearThumbnail(fWindow.GetThumbnailControl());
-                        if (fThumbnailPopoutControl)
-                            clearThumbnail(*fThumbnailPopoutControl);
-
-                        if (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible())
-                        {
-                            auto& control = fThumbnailPopoutWindow.IsVisible() && fThumbnailPopoutControl
-                                                ? *fThumbnailPopoutControl
-                                                : fWindow.GetThumbnailControl();
-                            UpdateThumbnailRequests(control.GetViewport());
-                        }
-                    }
-                    BrowseSessionController::BrowseSessionResult result;
-                    if (fSession.fBrowseSessionController)
-                        result = fSession.fBrowseSessionController->OnFileChanged(data);
-                    if (data.fileOp == IFileWatcher::FileChangedOp::Add ||
-                        data.fileOp == IFileWatcher::FileChangedOp::Remove ||
-                        data.fileOp == IFileWatcher::FileChangedOp::Rename)
-                        RefreshThumbnailFiles();
-                    UpdateTitle();
-                    ApplyBrowseSessionResult(result);
+                    const auto& browse = fSession.fBrowseSessionController;
+                    if (browse && browse->IsInitialFolderIndexPending() && data.folderID == browse->GetActiveFolderID())
+                        fSession.fInitialFolderChanges.push_back(std::move(data));
+                    else
+                        HandleFileChange(data);
                 }
                 else if constexpr (std::is_same_v<T, FileIndexResidencyReadyData>)
                     OnFileIndexResidencyReady(data.fileName, data.image);
@@ -1391,6 +1329,20 @@ namespace OIV
                     if (data.folderLoad && result.action == BrowseSessionController::BrowseSessionAction::DisplayImage)
                         RefreshThumbnailFiles();
                     ApplyBrowseSessionResult(result);
+                }
+                else if constexpr (std::is_same_v<T, InitialFolderIndex>)
+                {
+#ifdef LWS_HAS_WAYLAND_BACKEND
+                    // Keep the scan result in the session so a replacement presenter can finish publishing it.
+                    if (fResizeInProgress)
+                    {
+                        if (DiscardObsoleteInitialFolderIndex())
+                            return;
+                        fSession.fDeferredInitialFolderIndex = std::move(data);
+                        return;
+                    }
+#endif
+                    CompleteInitialFolderIndex(data);
                 }
                 else if constexpr (std::is_same_v<T, CountColorsData>)
                     OnCountingColorsCompleted(data);

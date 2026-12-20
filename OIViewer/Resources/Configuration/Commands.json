@@ -85,6 +85,18 @@
       "arguments": "type=toggleStatusBar"
     },
     {
+      "GroupID": "ReloadCurrentFile",
+      "DisplayName": "Reload current file",
+      "Name": "cmd_view_state",
+      "arguments": "type=reloadCurrentFile"
+    },
+    {
+      "GroupID": "ReloadFolder",
+      "DisplayName": "Reload folder",
+      "Name": "cmd_view_state",
+      "arguments": "type=reloadFolder"
+    },
+    {
       "GroupID": "ToggleWindowBorders",
       "DisplayName": "Toggle window borders",
       "Name": "cmd_view_state",
@@ -317,12 +329,6 @@
       "DisplayName": "Open with vivaldi",
       "Name": "cmd_shell",
       "arguments": "cmd=openWith;app=C:/Users/Nicker/AppData/Local/Vivaldi/Application/vivaldi.exe"
-    },
-    {
-      "GroupID": "OpenLocationInGoogleMaps",
-      "DisplayName": "Open in google maps",
-      "Name": "cmd_shell",
-      "arguments": "cmd=openWithGoogleMaps"
     },
     {
       "GroupID": "CopySelectedAreaToClipboard",

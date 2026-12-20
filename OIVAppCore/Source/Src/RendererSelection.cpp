@@ -55,6 +55,7 @@ namespace OIV
                 auto& state         = states[b];
                 if ((api && backend.info.type != *api) || (constrained && !backend.info.supportsAdapterSelection))
                     continue;
+                std::unique_ptr<IRenderBackend> discoveryBackend;
                 if (!state.discovered)
                 {
                     state.discovered = true;
@@ -62,8 +63,8 @@ namespace OIV
                     {
                         if (backend.info.supportsAdapterSelection)
                         {
-                            auto probe = backend.create();
-                            for (auto& adapter : probe->EnumerateAdapters())
+                            discoveryBackend = backend.create();
+                            for (auto& adapter : discoveryBackend->EnumerateAdapters())
                                 if ((!options.adapterIndex || adapter.index == *options.adapterIndex) &&
                                     (name.empty() || detail::AdapterNameMatches(name, adapter.name, adapter.vendorId)))
                                     state.candidates.push_back({std::move(adapter)});
@@ -93,7 +94,8 @@ namespace OIV
                                                  candidate.adapter.name + ")";
                         try
                         {
-                            auto renderer                 = backend.create();
+                            // Reuse the discovery backend for its first eligible candidate.
+                            auto renderer                 = discoveryBackend ? std::move(discoveryBackend) : backend.create();
                             auto initialization           = params;
                             initialization.cacheDirectory = params.cacheDirectory.empty()
                                                                 ? std::filesystem::path{}
