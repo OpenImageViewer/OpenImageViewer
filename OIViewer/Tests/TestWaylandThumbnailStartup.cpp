@@ -1,5 +1,6 @@
 #if defined(LWS_HAS_WAYLAND_BACKEND)
     #include <catch2/catch_test_macros.hpp>
+    #include <catch2/generators/catch_generators.hpp>
 
     #include "UI/InterfacePreferences.h"
     #include "Viewer.h"
@@ -30,7 +31,23 @@ namespace
     };
 }  // namespace
 
-TEST_CASE("Wayland thumbnails render on startup without scrolling", "[oiviewer][wayland][integration][thumbnail]")
+namespace OIV
+{
+    struct ViewerInitialFolderIndexTestAccess
+    {
+        static bool DefersObsoleteScanDuringResize(Viewer& viewer)
+        {
+            viewer.fResizeInProgress = true;
+            ViewerCompletion completion{InitialFolderIndex{}, {}};
+            viewer.OnMessageFromBackgroundThread(completion);
+            viewer.fResizeInProgress = false;
+            return viewer.fSession.fDeferredInitialFolderIndex.has_value();
+        }
+    };
+}  // namespace OIV
+
+TEST_CASE("Wayland thumbnail startup drops obsolete scans during resize",
+          "[oiviewer][wayland][integration][thumbnail][folder-index]")
 {
     if (!std::getenv("OIV_RUN_WAYLAND_INTEGRATION_TESTS"))
         SKIP("Set OIV_RUN_WAYLAND_INTEGRATION_TESTS=1 to open a real Wayland viewer window");
@@ -52,9 +69,12 @@ TEST_CASE("Wayland thumbnails render on startup without scrolling", "[oiviewer][
 
     const auto folder = profile.path / "images";
     std::filesystem::create_directories(folder);
-    for (int index = 0; index < 3; ++index)
-        std::filesystem::copy_file(resources / "resize-picture.png",
-                                   folder / ("image-" + std::to_string(index) + ".png"));
+    const auto firstImage = folder / "image-0.png";
+    std::filesystem::copy_file(resources / "resize-picture.png", firstImage);
+    constexpr int imageCount = 256;
+    for (int index = 1; index < imageCount; ++index)
+        std::filesystem::create_hard_link(firstImage, folder / ("image-" + std::to_string(index) + ".png"));
+    const bool openFile = GENERATE(false, true);
 
     auto watcher = OIV::CreateViewerFileWatcher();
     OIV::ViewerSession session(
@@ -62,7 +82,7 @@ TEST_CASE("Wayland thumbnails render on startup without scrolling", "[oiviewer][
         { return platform.PostTask(std::move(task)) == LWS::Result::Success; }, directories.cache / "Thumbnails");
     {
         OIV::Viewer viewer(platform, session, directories, OIV::ResolveViewerResources(directories), {});
-        REQUIRE_NOTHROW(viewer.Init(folder.native(), {.renderer = OIV::RendererType::OpenGL},
+        REQUIRE_NOTHROW(viewer.Init((openFile ? firstImage : folder).native(), {.renderer = OIV::RendererType::OpenGL},
                                     {.clientSize = {800, 600}, .visible = true}));
 
         bool thumbnailReady{};
@@ -74,7 +94,8 @@ TEST_CASE("Wayland thumbnails render on startup without scrolling", "[oiviewer][
             [&]
             {
                 const auto& thumbnails = viewer.GetWindow().GetThumbnailControl();
-                thumbnailReady         = thumbnails.Files().size() == 3 && thumbnails.HasThumbnail(0);
+                thumbnailReady = viewer.IsImageOpen() && thumbnails.Files().size() == imageCount &&
+                                 thumbnails.HasThumbnail(0);
                 timedOut               = std::chrono::steady_clock::now() >= deadline;
                 if (thumbnailReady || timedOut)
                     platform.RequestQuit();
@@ -83,6 +104,8 @@ TEST_CASE("Wayland thumbnails render on startup without scrolling", "[oiviewer][
         CHECK(platform.RunMessageLoop() == LWS::LoopResult::Quit);
         CHECK(thumbnailReady);
         CHECK_FALSE(timedOut);
+
+        CHECK_FALSE(OIV::ViewerInitialFolderIndexTestAccess::DefersObsoleteScanDuringResize(viewer));
     }
     CHECK(platform.Shutdown() == LWS::Result::Success);
 }

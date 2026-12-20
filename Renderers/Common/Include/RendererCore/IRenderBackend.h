@@ -14,6 +14,8 @@ namespace OIV
 
         virtual void Init(const OIV::RendererInitialization& initParams)           = 0;
         virtual void SetViewParams(const ViewParameters& viewParams)               = 0;
+        // Backends may defer expensive size dependent resources until an interactive resize ends.
+        virtual void SetInteractiveResize(bool active) { (void)active; }
         virtual void Render(const RenderFrame& frame)                              = 0;
         virtual void SetFilterLevel(OIV::FilterType filterType)                    = 0;
         virtual void SetExposure(const OIV::ColorExposure& exposure)               = 0;

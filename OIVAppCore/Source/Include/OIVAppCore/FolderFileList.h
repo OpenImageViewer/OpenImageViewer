@@ -49,6 +49,7 @@ namespace OIV
         bool IsIndexValid(index_type index) const;
         void SetFolder(const string_type& folder, list_string_type&& initialFolderFileList,
                        const string_type& currentFile);
+        void SetScannedFolder(Snapshot snapshot, const FileSorter& scanOrder, const string_type& currentFile);
         const string_type& GetFolder() const;
         size_t GetSize() const;
         Snapshot CreateSnapshot() const;

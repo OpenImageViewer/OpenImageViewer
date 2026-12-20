@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <cstring>
+#include <utility>
 #include <vector>
 #include <LLUtils/Exception.h>
 
@@ -161,12 +162,34 @@ namespace OIV
         fShowGrid              = viewParams.showGrid;
     }
 
+    void VKRenderer::SetInteractiveResize(bool active)
+    {
+        std::lock_guard<std::mutex> lock(fMutex);
+        if (fInteractiveResize == active)
+            return;
+        fInteractiveResize = active;
+        if (!active && std::exchange(fResizeNeedsSwapChain, false) &&
+            fSwapChainRecovery == SwapChainRecovery::Ready)
+            fSwapChainRecovery = SwapChainRecovery::SwapChain;
+    }
+
     void VKRenderer::UpdateViewportSize(int width, int height)
     {
         const bool sizeChanged = fViewportSize[0] != static_cast<float>(width) ||
                                  fViewportSize[1] != static_cast<float>(height);
         fViewportSize          = {static_cast<float>(width), static_cast<float>(height)};
-        if (sizeChanged && fSwapChainRecovery == SwapChainRecovery::Ready)
+        if (sizeChanged)
+            RequestSwapChainRefresh();
+    }
+
+    void VKRenderer::RequestSwapChainRefresh()
+    {
+        if (fSwapChainRecovery != SwapChainRecovery::Ready)
+            return;
+        // The current swap chain is usable. Defer the rebuild while its extent is changing.
+        if (fInteractiveResize)
+            fResizeNeedsSwapChain = true;
+        else
             fSwapChainRecovery = SwapChainRecovery::SwapChain;
     }
 
@@ -198,6 +221,7 @@ namespace OIV
             CreatePipelines();
         CreateRenderFinishedSemaphores();
         fSwapChainRecovery = SwapChainRecovery::Ready;
+        fResizeNeedsSwapChain = false;
         return true;
     }
 
@@ -205,7 +229,7 @@ namespace OIV
     {
         // Before destroying the swap chain, consume an acquire signal that a failed frame never submitted.
         // The caller waits for the device before destroying any resources.
-        if (fAcquiredImageIndex.has_value() && !fFrameSubmitted)
+        if (fAcquiredImage && !fFrameSubmitted)
         {
             const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
             VkSubmitInfo submitInfo{};
@@ -217,7 +241,7 @@ namespace OIV
             if (result != VK_SUCCESS)
                 return result;
         }
-        fAcquiredImageIndex.reset();
+        fAcquiredImage.reset();
         return VK_SUCCESS;
     }
 
@@ -247,7 +271,7 @@ namespace OIV
         {
             CheckVkResult(vkWaitForFences(device, 1, &fInFlightFence, VK_TRUE, UINT64_MAX),
                           "Failed to wait for the Vulkan render fence");
-            if (fAcquiredImageIndex.has_value())
+            if (fAcquiredImage)
             {
                 // Presentation allocation failures leave the submitted frame available for another present.
                 PresentImage();
@@ -272,7 +296,7 @@ namespace OIV
                 entry.texture->ReleaseUploadResources(fUploadBufferCache);
         }
 
-        if (!fAcquiredImageIndex.has_value())
+        if (!fAcquiredImage)
         {
             uint32_t imageIndex{0};
             const VkResult result = vkAcquireNextImageKHR(device, fContext.GetSwapChain(), UINT64_MAX,
@@ -288,9 +312,9 @@ namespace OIV
             {
                 throw VKException(result, "Failed to acquire swap chain image");
             }
-            fAcquiredImageIndex = imageIndex;
+            fAcquiredImage = AcquiredImage{imageIndex, result == VK_SUBOPTIMAL_KHR};
         }
-        const uint32_t imageIndex = *fAcquiredImageIndex;
+        const uint32_t imageIndex = fAcquiredImage->index;
 
         CheckVkResult(vkResetCommandBuffer(fCommandBuffer, 0), "Failed to reset the Vulkan command buffer");
 
@@ -388,7 +412,7 @@ namespace OIV
 
     bool VKRenderer::PresentImage()
     {
-        const uint32_t imageIndex                 = *fAcquiredImageIndex;
+        const uint32_t imageIndex                 = fAcquiredImage->index;
         const VkSemaphore renderFinishedSemaphore = fRenderFinishedSemaphores[imageIndex];
         VkPresentInfoKHR presentInfo{};
         presentInfo.sType              = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -402,18 +426,19 @@ namespace OIV
 
         const VkResult result = vkQueuePresentKHR(fContext.GetPresentQueue(), &presentInfo);
 
-        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_SURFACE_LOST_KHR)
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR)
         {
-            fAcquiredImageIndex.reset();
+            fAcquiredImage.reset();
             fSwapChainRecovery = result == VK_ERROR_SURFACE_LOST_KHR ? SwapChainRecovery::Surface
                                                                      : SwapChainRecovery::SwapChain;
+            return false;
         }
-        else
-        {
+        if (result != VK_SUBOPTIMAL_KHR)
             CheckVkResult(result, "Failed to present the Vulkan swap chain");
-            fAcquiredImageIndex.reset();
-        }
-        return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+        if (result == VK_SUBOPTIMAL_KHR || fAcquiredImage->suboptimal)
+            RequestSwapChainRefresh();
+        fAcquiredImage.reset();
+        return true;
     }
 
     void VKRenderer::SetFilterLevel(OIV::FilterType filterType)

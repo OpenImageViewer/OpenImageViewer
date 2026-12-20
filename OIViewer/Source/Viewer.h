@@ -79,6 +79,9 @@ namespace OIV
     class ViewerMouseInput;
     class ImageEncodeSettingsController;
     struct WindowSizeDecision;
+#ifdef LWS_HAS_WAYLAND_BACKEND
+    struct ViewerInitialFolderIndexTestAccess;
+#endif
     enum class ClipboardDataType
     {
         None,
@@ -143,6 +146,7 @@ namespace OIV
         ~Viewer();
         void Init(LLUtils::native_string_type filePath, const RendererOptions& rendering,
                   const LWS::WindowConfig& windowConfig);
+        void SetDeferSwapChainResize(bool defer) { fDeferSwapChainResize = defer; }
         bool IsImageOpen() const;
         bool LoadFile(LLUtils::native_string_type filePath, IMCodec::PluginTraverseMode loaderFlags);
         bool ExecutePredefinedCommand(std::string command);
@@ -170,6 +174,9 @@ namespace OIV
         friend class ViewerMouseInput;
         friend class Win32::HostedInputAdapter;
         friend class ViewerApplication;
+#ifdef LWS_HAS_WAYLAND_BACKEND
+        friend struct ViewerInitialFolderIndexTestAccess;
+#endif
 
 #ifdef LWS_HAS_WIN32_BACKEND
         static constexpr LWS::WindowStyle WindowFrameStyles = LWS::WindowStyle::ResizableBorder |
@@ -355,7 +362,10 @@ namespace OIV
         bool IsSubImagesVisible() const;
         void UpdateSelectionRectText();
         LLUtils::PointI32 SnapToScreenSpaceImagePixels(LLUtils::PointI32 pointOnScreen);
-        void OnMessageFromBackgroundThread(const ViewerCompletion& sharedData);
+        void OnMessageFromBackgroundThread(ViewerCompletion& sharedData);
+        void HandleFileChange(const IFileWatcher::FileChangedEventArgs& data, bool refreshThumbnails = true);
+        void CompleteInitialFolderIndex(InitialFolderIndex& index);
+        bool DiscardObsoleteInitialFolderIndex();
         void OnCountingColorsCompleted(const CountColorsData& countColorsData);
         bool HandleEventCallback(const std::function<bool()>& callback) noexcept;
         std::function<void()> MakeSafeCallback(std::function<void()> callback);
@@ -397,7 +407,15 @@ namespace OIV
         MonitorProvider fMonitorProvider;
 #ifdef LWS_HAS_WAYLAND_BACKEND
         WaylandWindowSizeRequest fWaylandWindowSizeRequest;
+        bool fResizeInProgress = false;
+        bool fResizeRefreshPending = false;
+        bool fResizeFrameRequestQueued = false;
+        void QueueResizeFrame();
+        bool fThumbnailWorkDeferred = false;
+        std::optional<LLUtils::native_string_type> fStartupPrefetchFile;
+        LWS::Timer fResizeIdleTimer;
 #endif
+        bool fDeferSwapChainResize = true;
 #pragma endregion FrameLimiter
         MainWindow fWindow;
         // Native rendering stops before window teardown. Presentations release before their renderer owner.

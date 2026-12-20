@@ -1284,6 +1284,80 @@ TEST_CASE("BrowseSessionController sets current index for loaded file in folder"
     REQUIRE(controller.IsCurrentFile(fileC.native()));
 }
 
+TEST_CASE("Startup browse prefetch can wait without delaying the folder index", "[AppCore][startup]")
+{
+    const auto folder = MakeTempFolder("oiv-startup-deferred-prefetch");
+    const auto first = (folder / LLUTILS_TEXT("a.png")).native();
+    const auto next = (folder / LLUTILS_TEXT("b.png")).native();
+    TouchFile(first);
+    TouchFile(next);
+
+    OIV::FileSorter sorter;
+    OIV::ImageResidencyCache residency(std::make_unique<CountingResidencyProcessor>(), 1);
+    OIV::BrowseSessionController controller(nullptr, &sorter, {LLUTILS_TEXT("png")}, LLUTILS_TEXT("png"), residency,
+                                           [](const auto&, auto) {});
+    REQUIRE(controller.CommitCurrentFile(first, false).has_value());
+    REQUIRE(controller.IsCurrentFile(first));
+    REQUIRE(controller.GetFolderFileList().GetSize() == 2);
+    constexpr auto fullSize = OIV::ImageResidencyCacheItemType::FullSize;
+    REQUIRE(residency.getResidencyState(next, fullSize) == OIV::ResidencyState::NotResident);
+
+    controller.PrefetchCurrentFolder();
+    const auto state = residency.getResidencyState(next, fullSize);
+    CHECK((state == OIV::ResidencyState::Pending || state == OIV::ResidencyState::Resident));
+    CHECK(controller.IsCurrentFile(first));
+}
+
+TEST_CASE("Startup folder results honor current sort and the file already open", "[AppCore][startup]")
+{
+    const auto folder = MakeTempFolder("oiv-startup-folder-scan");
+    const auto first = (folder / LLUTILS_TEXT("a.png")).native();
+    const auto second = (folder / LLUTILS_TEXT("b.png")).native();
+    TouchFile(first);
+    TouchFile(second);
+
+    OIV::FileSorter sorter;
+    const auto scanOrder = sorter;
+    OIV::ImageResidencyCache residency(std::make_unique<CountingResidencyProcessor>(), 1);
+    FakeFileWatcher watcher;
+    OIV::BrowseSessionController controller(&watcher, &sorter, {LLUTILS_TEXT("png")}, LLUTILS_TEXT("png"), residency,
+                                          [](const auto&, auto) {});
+    const auto snapshot = OIV::FolderFileList::Snapshot{.folderPath = folder.native(), .files = {first, second}};
+
+    SECTION("An add already observed by the scan does not insert a duplicate on replay")
+    {
+        controller.BeginInitialFolderIndex(first, folder.native());
+        REQUIRE(watcher.IsFolderRegistered(folder.native()));
+        REQUIRE(controller.GetFolderFileList().GetSize() == 0);
+        sorter.SetActiveSortDirection(OIV::FileSorter::SortDirection::Descending);
+
+        REQUIRE(controller.CompleteInitialFolderIndex(snapshot, scanOrder));
+        REQUIRE(controller.GetFolderFileList().GetCurrentIndex() == 1);
+        controller.OnFileChanged({controller.GetActiveFolderID(), OIV::IFileWatcher::FileChangedOp::Add,
+                                  folder.native(), LLUTILS_TEXT("b.png"), {}}, false);
+        CHECK(controller.GetFolderFileList().GetSize() == 2);
+        CHECK(controller.GetFolderFileList().GetCurrentItemName() == first);
+    }
+    SECTION("A direct open supersedes the scan")
+    {
+        controller.BeginInitialFolderIndex(first, folder.native());
+        REQUIRE(controller.CommitCurrentFile(second, false).has_value());
+        CHECK_FALSE(controller.CompleteInitialFolderIndex(snapshot, scanOrder));
+        CHECK(controller.GetFolderFileList().GetCurrentItemName() == second);
+    }
+    SECTION("A discarded scan result is ignored")
+    {
+        controller.BeginInitialFolderIndex(first, folder.native());
+        REQUIRE(controller.IsInitialFolderIndexPending());
+
+        controller.DiscardInitialFolderIndexResult();
+
+        CHECK_FALSE(controller.IsInitialFolderIndexPending());
+        CHECK_FALSE(controller.CompleteInitialFolderIndex(snapshot, scanOrder));
+        CHECK(controller.GetFolderFileList().GetSize() == 0);
+    }
+}
+
 TEST_CASE("BrowseSessionController updates current index after sort order changes", "[AppCore]")
 {
     const auto folder = MakeTempFolder("oiv-file-session-sort-index-test");

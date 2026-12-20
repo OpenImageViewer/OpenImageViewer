@@ -40,6 +40,7 @@ namespace OIV
     };
 
     class Viewer;
+    struct ViewerInitialFolderIndexTestAccess;
     // One independent presentation on its owning UI thread. CPU pixels, view choices, and image-space selection
     // survive surface replacement. Native gestures, timers, GPU registrations, and windows do not live here.
     // ImageState is the sole owner of zoom, offset, source generations, and processing caches.
@@ -47,7 +48,7 @@ namespace OIV
     {
       public:
 
-        using PostTask = std::function<bool(std::move_only_function<void()>)>;
+        using PostTask             = std::function<bool(std::move_only_function<void()>)>;
         // Production sessions own their producers. PostTask enqueues on the UI thread and never runs inline.
         ViewerSession(std::unique_ptr<IFileWatcher> watcher, PostTask post,
                       std::filesystem::path thumbnailCacheDirectory = {});
@@ -63,7 +64,7 @@ namespace OIV
         void Detach();
         void QueueCompletion(CompletionPayload payload);
         std::vector<ViewerCompletion> TakeCompletions();
-        void InitializeBrowsing();
+        void InitializeBrowsing(bool deferInitialFolder = false);
         // Apply retained settings that need no native updates. Return false when the presenter must
         // handle a setting with rendering or timer side effects.
         bool ApplySetting(const AppSettingsPolicy::Action& action);
@@ -110,7 +111,9 @@ namespace OIV
         // GUI orchestration preserves the established processing order without exposing its mutable settings
         // as public API or adding one forwarding interface per setting.
         friend class Viewer;
+        friend struct ViewerInitialFolderIndexTestAccess;
         void ScheduleCompletions();
+        void StartInitialFolderIndex(LLUtils::native_string_type file, LLUtils::native_string_type folder);
         std::unique_ptr<IFileWatcher> fOwnedWatcher;
         std::optional<ImageResidencyCache> fOwnedResidency;
         IFileWatcher::FolderID fConfigurationFolderID{};
@@ -134,6 +137,9 @@ namespace OIV
         std::set<LLUtils::native_string_type> fKnownFileTypesSet;
         LLUtils::native_string_type fKnownFileTypes;
         LLUtils::native_string_type fPendingFolderLoad;
+        std::thread fInitialFolderWorker;
+        std::vector<IFileWatcher::FileChangedEventArgs> fInitialFolderChanges;
+        std::optional<InitialFolderIndex> fDeferredInitialFolderIndex;
         std::atomic_bool fIsColorThreadRunning = false;
         std::thread fCountingColorsThread;
         IFileWatcher::OnFileChangedEventArgsEvent::Subscription fFileWatchSubscription;

@@ -8,6 +8,7 @@
 #include <iostream>
 #include <array>
 #include <stdexcept>
+#include <utility>
 
 namespace
 {
@@ -75,6 +76,8 @@ namespace OIV
             vkDestroyInstance(fInstance, nullptr);
             fInstance = VK_NULL_HANDLE;
         }
+        fPhysicalDevices.clear();
+        fPhysicalDevicesEnumerated = false;
     }
 
     void VKContext::RecreateSurface()
@@ -109,6 +112,8 @@ namespace OIV
 
     void VKContext::CreateInstance()
     {
+        if (fInstance != VK_NULL_HANDLE)
+            return;
 #if defined(_WIN32) && !defined(OIV_VK_TEST_DOUBLES)
         EnsureVulkanRuntime();
 #endif
@@ -200,23 +205,47 @@ namespace OIV
         }
     }  // namespace
 
-    std::vector<RendererAdapter> VKContext::EnumerateAdapters()
+    void VKContext::EnumeratePhysicalDevices()
     {
-        VKContext probe;
-        probe.CreateInstance();
+        if (fPhysicalDevicesEnumerated)
+            return;
+
         uint32_t count{};
-        CheckVkResult(vkEnumeratePhysicalDevices(probe.fInstance, &count, nullptr),
-                      "Failed to enumerate Vulkan devices");
+        CheckVkResult(vkEnumeratePhysicalDevices(fInstance, &count, nullptr), "Failed to enumerate Vulkan devices");
         std::vector<VkPhysicalDevice> devices(count);
         if (count)
-            CheckVkResult(vkEnumeratePhysicalDevices(probe.fInstance, &count, devices.data()),
-                          "Failed to enumerate Vulkan devices");
-        std::vector<RendererAdapter> adapters;
-        adapters.reserve(count);
-        for (uint32_t i = 0; i < count; ++i)
         {
-            VkPhysicalDeviceProperties properties{};
-            vkGetPhysicalDeviceProperties(devices[i], &properties);
+            CheckVkResult(vkEnumeratePhysicalDevices(fInstance, &count, devices.data()),
+                          "Failed to enumerate Vulkan devices");
+            devices.resize(count);
+        }
+        std::vector<PhysicalDeviceInfo> physicalDevices;
+        physicalDevices.reserve(count);
+        for (const VkPhysicalDevice device : devices)
+        {
+            PhysicalDeviceInfo info{};
+            info.device = device;
+            physicalDevices.push_back(info);
+        }
+        fPhysicalDevices           = std::move(physicalDevices);
+        fPhysicalDevicesEnumerated = true;
+    }
+
+    std::vector<RendererAdapter> VKContext::EnumerateAdapters()
+    {
+        CreateInstance();
+        EnumeratePhysicalDevices();
+        std::vector<RendererAdapter> adapters;
+        adapters.reserve(fPhysicalDevices.size());
+        for (size_t i = 0; i < fPhysicalDevices.size(); ++i)
+        {
+            auto& info = fPhysicalDevices[i];
+            if (!info.propertiesLoaded)
+            {
+                vkGetPhysicalDeviceProperties(info.device, &info.properties);
+                info.propertiesLoaded = true;
+            }
+            const auto& properties = info.properties;
             adapters.push_back({static_cast<int>(i), properties.deviceName, properties.vendorID,
                                 ClassifyDevice(properties.deviceType),
                                 properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU});
@@ -226,30 +255,28 @@ namespace OIV
 
     void VKContext::PickPhysicalDevice(int gpuIndex, const char* adapterName)
     {
-        uint32_t deviceCount{0};
-        CheckVkResult(vkEnumeratePhysicalDevices(fInstance, &deviceCount, nullptr),
-                      "Failed to enumerate Vulkan physical devices");
-
-        if (deviceCount == 0)
+        EnumeratePhysicalDevices();
+        if (fPhysicalDevices.empty())
             throw RendererException(RendererErrorCode::BackendFailure, RendererType::Vulkan,
                                     "Failed to find GPUs with Vulkan support");
 
-        std::vector<VkPhysicalDevice> devices(deviceCount);
-        CheckVkResult(vkEnumeratePhysicalDevices(fInstance, &deviceCount, devices.data()),
-                      "Failed to enumerate Vulkan physical devices");
-
         const bool requested = gpuIndex >= 0 || adapterName != nullptr;
-        if (gpuIndex >= static_cast<int>(devices.size()))
+        if (gpuIndex >= static_cast<int>(fPhysicalDevices.size()))
             throw std::invalid_argument("--adapter-index is outside the Vulkan adapter list");
 
         VkPhysicalDeviceProperties selectedProperties{};
         int selectedIndex  = -1;
         const size_t first = gpuIndex >= 0 ? static_cast<size_t>(gpuIndex) : 0;
-        const size_t end   = gpuIndex >= 0 ? first + 1 : devices.size();
+        const size_t end   = gpuIndex >= 0 ? first + 1 : fPhysicalDevices.size();
         for (size_t i = first; i < end; ++i)
         {
-            VkPhysicalDeviceProperties properties{};
-            vkGetPhysicalDeviceProperties(devices[i], &properties);
+            auto& info = fPhysicalDevices[i];
+            if (!info.propertiesLoaded)
+            {
+                vkGetPhysicalDeviceProperties(info.device, &info.properties);
+                info.propertiesLoaded = true;
+            }
+            const auto& properties = info.properties;
             if (gpuIndex < 0 && adapterName != nullptr &&
                 !detail::AdapterNameMatches(adapterName, properties.deviceName, properties.vendorID))
                 continue;
@@ -259,13 +286,13 @@ namespace OIV
 
             uint32_t graphicsQueueFamily{UINT32_MAX};
             uint32_t presentQueueFamily{UINT32_MAX};
-            if (!IsPhysicalDeviceSuitable(devices[i], graphicsQueueFamily, presentQueueFamily))
+            if (!IsPhysicalDeviceSuitable(info.device, graphicsQueueFamily, presentQueueFamily))
                 continue;
 
             const bool discrete = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
             if (selectedIndex < 0 || discrete)
             {
-                fPhysicalDevice      = devices[i];
+                fPhysicalDevice      = info.device;
                 fGraphicsQueueFamily = graphicsQueueFamily;
                 fPresentQueueFamily  = presentQueueFamily;
                 selectedIndex        = static_cast<int>(i);
@@ -281,11 +308,11 @@ namespace OIV
                 requested ? "The requested adapter was not found or does not support Vulkan 1.1 and window presentation"
                           : "Failed to find a Vulkan 1.1 GPU that can render and present to this window");
 
-        fSelectedAdapter               = {selectedIndex, selectedProperties.deviceName, selectedProperties.vendorID,
-                                          ClassifyDevice(selectedProperties.deviceType),
-                                          selectedProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU};
-        fSelectedAdapter.apiVersion    = std::to_string(VK_API_VERSION_MAJOR(selectedProperties.apiVersion)) + "." +
-                                         std::to_string(VK_API_VERSION_MINOR(selectedProperties.apiVersion));
+        fSelectedAdapter            = {selectedIndex, selectedProperties.deviceName, selectedProperties.vendorID,
+                                       ClassifyDevice(selectedProperties.deviceType),
+                                       selectedProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU};
+        fSelectedAdapter.apiVersion = std::to_string(VK_API_VERSION_MAJOR(selectedProperties.apiVersion)) + "." +
+                                      std::to_string(VK_API_VERSION_MINOR(selectedProperties.apiVersion));
         fSelectedAdapter.driverVersion = std::to_string(selectedProperties.driverVersion);
         const char* reason             = requested ? "user requested"
                                          : selectedProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU

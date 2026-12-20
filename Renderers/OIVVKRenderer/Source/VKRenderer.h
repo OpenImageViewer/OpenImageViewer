@@ -23,10 +23,11 @@ namespace OIV
         VKRenderer() = default;
         ~VKRenderer() override;
 
-        std::vector<RendererAdapter> EnumerateAdapters() override { return VKContext::EnumerateAdapters(); }
+        std::vector<RendererAdapter> EnumerateAdapters() override { return fContext.EnumerateAdapters(); }
         const RendererAdapter& GetSelectedAdapter() const override { return fContext.GetSelectedAdapter(); }
         void Init(const OIV::RendererInitialization& initParams) override;
         void SetViewParams(const ViewParameters& viewParams) override;
+        void SetInteractiveResize(bool active) override;
         void Render(const RenderFrame& frame) override;
         void SetFilterLevel(OIV::FilterType filterType) override;
         void SetSelectionRect(VisualSelectionRect selectionRect) override;
@@ -129,6 +130,7 @@ namespace OIV
                        OIV::ImageRenderMode renderMode);
         void DrawSelectionRect();
         void UpdateViewportSize(int width, int height);
+        void RequestSwapChainRefresh();
 
         enum class SwapChainRecovery
         {
@@ -165,7 +167,12 @@ namespace OIV
         // Fence protecting submitted image resources and upload storage.
         VkFence fInFlightFence{VK_NULL_HANDLE};
         // Keep an acquired image across recording/submission failures so its semaphore is consumed exactly once.
-        std::optional<uint32_t> fAcquiredImageIndex;
+        struct AcquiredImage
+        {
+            uint32_t index;
+            bool suboptimal;
+        };
+        std::optional<AcquiredImage> fAcquiredImage;
         // Whether the previous command buffer requires completion before updating resources.
         bool fFrameSubmitted{};
 
@@ -177,6 +184,8 @@ namespace OIV
         mutable std::mutex fMutex;
         // Client viewport dimensions in pixels.
         std::array<float, 2> fViewportSize{};
+        bool fInteractiveResize = false;
+        bool fResizeNeedsSwapChain = false;
         std::array<std::array<float, 4>, 2> fBackgroundColors = {
             {std::array<float, 4>{0.0F, 0.0F, 0.0F, 1.0F}, std::array<float, 4>{0.0F, 0.0F, 0.16F, 1.0F}}};
         std::array<std::array<float, 4>, 2> fTransparencyColors = {
