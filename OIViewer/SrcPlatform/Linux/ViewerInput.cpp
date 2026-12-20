@@ -47,6 +47,8 @@ namespace OIV
             return true;
         }
 
+        if (keyEvent->repeat)
+            return false;
         const LinuxKeyModifiers modifiers{
             .control = fPlatform.IsKeyPressed(LWS::KeyCode::Control).value_or(false),
             .shift   = fPlatform.IsKeyPressed(LWS::KeyCode::Shift).value_or(false),

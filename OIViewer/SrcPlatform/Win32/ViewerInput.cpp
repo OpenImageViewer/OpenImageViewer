@@ -185,16 +185,26 @@ namespace OIV
     {
         if (const auto* key = std::get_if<LWS::Win32::KeyEvent>(&eventData))
         {
+            const bool repeat = key->pressed && (key->keyData & (1U << 30)) != 0;
+            if (!key->pressed && key->virtualKey < consumedShortcutKeys.size() && consumedShortcutKeys[key->virtualKey])
+            {
+                consumedShortcutKeys.reset(key->virtualKey);
+                return 0;
+            }
+            if (repeat && key->virtualKey < consumedShortcutKeys.size() &&
+                consumedShortcutKeys[key->virtualKey])
+                return 0;
             const auto menuKey = key->virtualKey >= 'A' && key->virtualKey <= 'Z'
                                      ? static_cast<LWS::KeyCode>(std::to_underlying(LWS::KeyCode::A) + key->virtualKey -
                                                                  'A')
                                  : key->virtualKey == VK_MENU ? LWS::KeyCode::Alt
                                  : key->virtualKey == VK_F10  ? LWS::KeyCode::F10
+                                 : key->virtualKey == VK_F11  ? LWS::KeyCode::F11
                                                               : LWS::KeyCode::Unknown;
             if (owner.fWindow.DeferShortcutToMenu(menuKey, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_MENU) < 0,
                                                   GetKeyState(VK_SHIFT) < 0))
                 return std::nullopt;
-            if (key->pressed && key->virtualKey == VK_ESCAPE && (key->keyData & (1U << 30)) != 0)
+            if (key->pressed && key->virtualKey == VK_ESCAPE && repeat)
                 return 0;
             // Dismiss the selection before Escape can close or return to the host.
             if (key->pressed && key->virtualKey == VK_ESCAPE &&
@@ -221,13 +231,18 @@ namespace OIV
             }
             if (owner.fShell.forwardKey && key->virtualKey < hostKeys.size())
             {
-                // Bindings claim keys even if their command fails. Keep the initial recipient through
-                // repeats and release so changing modifiers cannot send half a gesture to the host.
-                const bool repeat = (key->keyData & (1U << 30)) != 0;
+                // Resolve a shortcut once per physical press. Unmatched keys retain their initial
+                // recipient through repeats and release so modifier changes cannot split a host gesture.
                 if (key->pressed && !repeat)
-                    hostKeys.set(key->virtualKey, !HandleKeyInput(*key));
-                else if (key->pressed && !hostKeys[key->virtualKey])
-                    HandleKeyInput(*key);
+                {
+                    const bool handled = HandleKeyInput(*key);
+                    hostKeys.set(key->virtualKey, !handled);
+                    if (handled)
+                    {
+                        consumedShortcutKeys.set(key->virtualKey);
+                        return 0;
+                    }
+                }
                 const bool forward = hostKeys[key->virtualKey];
                 if (!key->pressed)
                     hostKeys.reset(key->virtualKey);
@@ -239,13 +254,23 @@ namespace OIV
                 }
                 return 0;
             }
-            HandleKeyInput(*key);
+            if (repeat)
+                return std::nullopt;
+            const bool handled = HandleKeyInput(*key);
+            if (handled && key->pressed && key->virtualKey < consumedShortcutKeys.size())
+            {
+                consumedShortcutKeys.set(key->virtualKey);
+                return 0;
+            }
             return std::nullopt;
         }
         if (const auto* activation = std::get_if<LWS::Win32::ActivationEvent>(&eventData))
         {
             if (!activation->active)
+            {
                 owner.fMouseInput->Cancel();
+                consumedShortcutKeys.reset();
+            }
             else
                 owner.fWindow.SetIsTrayWindow(false);
             owner.SetAppActive(activation->active);
