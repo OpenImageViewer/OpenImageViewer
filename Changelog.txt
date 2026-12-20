@@ -1,4 +1,47 @@
 ==============================================================
+Open image viewer 0.19 - December 20, 2026
+==============================================================
+Rebuilt: Split the viewer into image handling, application behavior, rendering, and platform-specific parts; replaced the legacy C API with direct renderer ownership
+Replaced: The former interface with LWS, a high-performance cross-platform windowing and GUI system whose zero-occlusion tiling keeps image content visible; includes shared controls, menus, text suggestions, dialogs, floating windows, drag and drop, and Wayland support
+Added: Shared tree views, editable grids, masked and multiline text boxes, numeric and slider editors, color editors, file and date/time pickers, menus, tooltips, and dialogs
+Added: LWSSettings generates the settings editor from OIViewer's setting definitions; open it with F2 to search, edit, and reset settings, including theme controls and menu-bar icon size
+Added: Full Linux viewer support, including Wayland, with file dialogs, clipboard, delete and reload, keyboard shortcuts, drag and drop, file-manager actions, shell commands, release packages, and automated builds
+Added: Direct3D 11, OpenGL, and Vulkan renderer selection through the command line; Windows prefers Direct3D 11 when available, Vulkan is selected automatically when available and works on Windows and Linux, and OpenGL works on Linux
+Added: Command-line options to open images and folders, show help and version information, select a graphics card by name or index, and configure Vulkan window resizing on Linux Wayland
+Added: F5 reloads the current file and Ctrl+F5 reloads the folder; removed the Google Maps command and its Ctrl+L shortcut
+Added: A Windows WLX preview plugin for Total Commander and Double Commander; release packages no longer include Lerc support
+Improved: Graphics startup and shutdown, device checks, overlays, empty-image handling, and error handling during graphics operations
+Improved: Keep Vulkan presentation synchronized when mailbox mode is unavailable; improve high-DPI caption hit testing and Wayland window sizing
+Improved: Folder scanning and sorting; preserve selection as lists change and handle changed, missing, reloaded, or deleted files more predictably
+Improved: Detect WebP files during folder discovery and restore the custom auto-scroll cursors
+Added: Thumbnail grid with saved window layout; show it beside the image or in an attachable pop-out window that can be restored
+Improved: Load thumbnails and full images in the background and reuse results from bounded caches; replace or cancel requests during rapid navigation
+Improved: Large-image rendering by streaming visible detail to the GPU and reusing cached regions instead of rebuilding the whole image for each view update; there is no fixed image-dimension limit (64K × 64K is an example), with practical size depending on hardware and memory
+Improved: Image analysis and color counting; added sample-image tests for browsing, rapid navigation, and corrupt files
+Added: Image resizing with selectable dimensions, automatic or manual filter selection, and colored or transparent borders; open it with Ctrl+R
+Updated: ImageCodec and its nested libdds library; optimized libdds is a cross-platform CPU port of Microsoft's DirectXTex 2.1.1 for DDS, with safer invalid and unaligned data handling, SIMD and parallel decoding, bounded memory use, and support for compressed and YUV formats. Published benchmarks report about 2–9× single-worker and 8–12× eight-worker throughput versus the documented DirectXTex baseline
+Updated: LLUtils, LWS, LWSSettings, LInput, FreeTypeWrapper, EasyExif, nlohmann/json, and xxHash; added CLI11, Catch2 test support, and reusable CMake modules
+Fixed: PNG color and sample handling, GIF animation compositing, TIFF channel handling, and photo rotation
+Improved: Handle file names that differ only by letter case consistently across platforms
+Improved: Try another decoder when the first fails; open files when the extension does not match their format
+Improved: Multi-page images can open at their largest page; APNG animation and partial DDS decoding remain supported
+Added: Native CMYK support that preserves CMYK JPEG pixels and color metadata, shows CMYK channel information, and renders correctly in Direct3D 11 and Vulkan; also preserve DNG image data and metadata
+Added: Configurable image-save and encoder options, WebP thumbnail caching, and DDS conversion for YUV formats
+Fixed: Preserve image data when clipboard copying fails; improve handling of malformed image and command-line input; crop and cut saves retain the original filename
+Added: Configurable logging detail throughout the viewer and a global handler for otherwise unhandled errors
+Improved: Error reports include nested causes, the originating thread, and a limited stack trace where available; protect error reporting when a logging listener fails
+Improved: Track event listener lifetimes to reduce callbacks to removed listeners during errors or shutdown; improve text and file-path handling across Windows and Linux
+Improved: Reuse measured glyph data for text rendering and support explicit text direction
+Improved: Normalize mouse-wheel movement, keep the pointer visible while panning, and reduce conflicts between selection gestures
+Improved: Handle key repeats consistently across Windows and Linux so one-shot shortcut actions run once per press
+Improved: Zoom snaps to 100%; selection boxes render correctly in OpenGL, can be canceled or closed cleanly, and scroll into view when needed
+Added: File-type associations and prompts, per-user settings and cache folders, file-manager actions, thumbnail commands, and improved handling of files opened from the command line
+Added: Sidebar and settings controls with settings search and an optional clear button; save the welcome-message preference
+Improved: Keep default settings controls compact
+Improved: Animation timing, codec information, multi-page navigation, and system and graphics information (Shift+Grave); restore the viewer from the system tray
+Improved: Thumbnail pop-outs restore correctly and avoid background flashes when opened or repainted; regular viewer and Windows preview plugin use the same viewer sessions and settings
+Fixed: Combo-box hover highlighting no longer overlaps the scrollbar
+==============================================================
 Open image viewer 0.18.1 - February 20, 2025
 ==============================================================
 Fixed: Initial image load if file extension doesn't match file format
