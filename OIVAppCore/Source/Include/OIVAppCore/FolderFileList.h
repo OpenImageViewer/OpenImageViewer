@@ -56,6 +56,7 @@ namespace OIV
         void InvalidateCurrentIndex();
         string_type GetElementNameFromIndex(index_type index) const;
         void Sort(const string_type& currentFile);
+        void Reload(const string_type& currentFile);
         list_string_type GetSupportedFolderFileListInFolder(const string_type& folderPath);
         bool IsSupportedFileType(const string_type& filePath) const;
         void UpdateFolderFileList(IFileWatcher::FileChangedOp fileOp, const LLUtils::native_string_type& filePath,

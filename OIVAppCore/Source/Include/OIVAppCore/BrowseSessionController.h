@@ -76,6 +76,7 @@ namespace OIV
         BrowseSessionResult OnFolderOpenCandidateReady(const BrowseCandidateCompletion& completion);
         BrowseSessionResult OnBrowseCandidateReady(const BrowseCandidateCompletion& completion);
         void RequestCurrentFileReload();
+        void RequestFolderReload();
 
       private:
 
