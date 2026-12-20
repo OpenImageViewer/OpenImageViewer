@@ -72,7 +72,7 @@ jobs:
           # Pin the installer so release toolchain setup changes only through review.
           curl --proto '=https' --tlsv1.2 -fsSLo llvm.sh https://raw.githubusercontent.com/opencollab/llvm-jenkins.debian.net/c5ecff7c7208c8b5225e1f6e6ae6f2539e1d31ea/llvm.sh
           sudo bash llvm.sh 22
-          sudo apt-get install -y llvm-22 libvulkan-dev libgl1-mesa-dev libgtk-3-dev libwayland-dev libx11-dev libdbus-1-dev libxkbcommon-dev p7zip-full wayland-protocols libgmp-dev libmpfr-dev libmpc-dev
+          sudo apt-get install -y llvm-22 libvulkan-dev libgl1-mesa-dev libgtk-3-dev libdw-dev libwayland-dev libx11-dev libdbus-1-dev libxkbcommon-dev p7zip-full wayland-protocols libgmp-dev libmpfr-dev libmpc-dev
           # GCC_ROOT redirects the host compiler's headers. Keep our variable project-specific.
           echo "OIV_GCC_ROOT=$RUNNER_TOOL_CACHE/gcc-$GCC_VERSION" >> "$GITHUB_ENV"
 
