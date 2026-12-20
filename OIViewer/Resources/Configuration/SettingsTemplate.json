@@ -8,6 +8,22 @@
       "children": [
         {
           "type": "combo",
+          "id": "system/loglevel",
+          "label": "Log level",
+          "description": "Minimum severity written to the log file. Trace includes the most detail; Off disables normal log output. Console output remains limited to warnings and errors.",
+          "default": "info",
+          "options": [
+            { "label": "Trace", "value": "trace" },
+            { "label": "Debug", "value": "debug" },
+            { "label": "Info", "value": "info" },
+            { "label": "Warning", "value": "warning" },
+            { "label": "Error", "value": "error" },
+            { "label": "Critical", "value": "critical" },
+            { "label": "Off", "value": "off" }
+          ]
+        },
+        {
+          "type": "combo",
           "id": "system/windowsmouseinputsource",
           "label": "Mouse input source (Windows only)",
           "description": "On Windows, choose Raw Input or LWS window events. Linux always uses LWS window events. Changes take effect after restarting OIViewer.",
