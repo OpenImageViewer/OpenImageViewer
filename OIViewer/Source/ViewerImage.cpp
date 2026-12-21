@@ -12,8 +12,9 @@
 #include <cstdio>
 #include <unordered_set>
 
-#include "Viewer.h"
+#include "ThumbnailFileIndex.h"
 #include "HandledException.h"
+#include "Viewer.h"
 
 #include <Version.h>
 #include <LWS/TextClipboard.hpp>
@@ -1191,17 +1192,18 @@ namespace OIV
         if (itemType == ImageResidencyCacheItemType::Thumbnail)
         {
             const auto& files = fWindow.GetThumbnailControl().Files();
-            const auto fileIt = std::ranges::find(files, file);
-            if (fileIt != files.end() && change.state == ResidencyState::Resident && change.value &&
+            if (change.state == ResidencyState::Resident && change.value &&
                 (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible()))
             {
                 // Watcher insertions can invalidate a queued index or clear its task entry before the decode finishes.
                 // The path is the stable identity, so resolve the current slot when the cache publishes the result.
-                const size_t index = static_cast<size_t>(fileIt - files.begin());
-                auto bitmap = GetThumbnailBitmap(change.value);
-                fWindow.GetThumbnailControl().SetThumbnail(index, bitmap);
-                if (fThumbnailPopoutControl)
-                    fThumbnailPopoutControl->SetThumbnail(index, std::move(bitmap));
+                if (const auto index = detail::FindThumbnailFileIndex(files, file, fThumbnailTasks))
+                {
+                    auto bitmap = GetThumbnailBitmap(change.value);
+                    fWindow.GetThumbnailControl().SetThumbnail(*index, bitmap);
+                    if (fThumbnailPopoutControl)
+                        fThumbnailPopoutControl->SetThumbnail(*index, std::move(bitmap));
+                }
             }
             fThumbnailTasks.erase(file);
             QueueBackgroundThumbnailBatch();
