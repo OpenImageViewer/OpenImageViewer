@@ -24,9 +24,9 @@ namespace
     {
         const auto* executable = std::getenv("OIV_TEST_EXCEPTION_PROCESS");
         REQUIRE(executable != nullptr);
-        const auto marker = std::filesystem::temp_directory_path() /
-                            ("oiv-exception-dialogs-" + std::to_string(getpid()) + "-" +
-                             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto marker  = std::filesystem::temp_directory_path() /
+                             ("oiv-exception-dialogs-" + std::to_string(getpid()) + "-" +
+                              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         int output[2]{};
         REQUIRE(::pipe(output) == 0);
         const auto child = ::fork();
@@ -67,6 +67,15 @@ TEST_CASE("Linux native crash reports include the faulting stack frame", "[excep
     CHECK(WTERMSIG(report.status) == SIGSEGV);
     CHECK(report.standardError.find("Stack:\n at 0x") != std::string::npos);
     CHECK(report.dialogs == 1);
+}
+
+TEST_CASE("Linux native crash reports include the full symbolized call stack", "[exception][native][symbols]")
+{
+    const auto report = RunFailureProcess("native-call-stack");
+    REQUIRE(WIFSIGNALED(report.status));
+    CHECK(WTERMSIG(report.status) == SIGSEGV);
+    CHECK(report.standardError.find("NativeFaultMiddle") != std::string::npos);
+    CHECK(report.standardError.find("NativeFaultRoot") != std::string::npos);
 }
 
 TEST_CASE("Linux C++ termination presents only one exception dialog", "[exception][native]")

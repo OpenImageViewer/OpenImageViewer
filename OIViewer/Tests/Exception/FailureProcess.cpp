@@ -12,7 +12,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #ifdef _WIN32
     #include <crtdbg.h>
 #endif
@@ -68,8 +67,24 @@ namespace
         *address      = 1;
         std::abort();
     }
+
 #endif
 }  // namespace
+
+#if !defined(_WIN32)
+[[gnu::noinline]] void NativeFaultLeaf() noexcept
+{
+    TriggerNativeFault();
+}
+[[gnu::noinline]] void NativeFaultMiddle() noexcept
+{
+    NativeFaultLeaf();
+}
+[[gnu::noinline]] void NativeFaultRoot() noexcept
+{
+    NativeFaultMiddle();
+}
+#endif
 
 // Fault injection belongs only to this subprocess. The real reporter and observer
 // implementations are compiled unchanged, including the actual Windows and Linux dialogs.
@@ -350,6 +365,8 @@ int main(int argc, char* argv[])
 #else
         if (scenario == "native-fault")
             TriggerNativeFault();
+        if (scenario == "native-call-stack")
+            NativeFaultRoot();
 #endif
         return 2;
     }

@@ -302,6 +302,31 @@ namespace
     }
 }  // namespace
 
+namespace OIV
+{
+    struct ImageResidencyCacheTestAccess
+    {
+        static bool HasThumbnailGeneration(ImageResidencyCache& cache)
+        {
+            std::shared_lock lock(cache.fDefaultProcessor->fThumbnailCacheImagesMutex);
+            return !cache.fDefaultProcessor->fThumbnailGenerations.empty();
+        }
+
+        static std::unique_lock<std::mutex> LockResidency(ImageResidencyCache& cache)
+        {
+            return std::unique_lock(cache.fMutex);
+        }
+
+        static void RemovePendingThumbnail(ImageResidencyCache& cache, const LLUtils::native_string_type& sourcePath)
+        {
+            const ImageResidencyCacheKey key{sourcePath, ImageResidencyCacheItemType::Thumbnail};
+            cache.fResidentCache.Clear(key);
+            cache.fPendingTasks.erase(key);
+            cache.fDefaultProcessor->ForgetCachedThumbnailPath(sourcePath);
+        }
+    };
+}  // namespace OIV
+
 TEST_CASE("Task copies share completion state", "[Task]")
 {
     Task<int> task = Task<int>::CreatePending();
@@ -567,13 +592,13 @@ TEST_CASE("Thumbnail residency converts float RGB images", "[Residency][Thumbnai
     auto processor     = std::make_unique<FakeResidencyProcessor>(expectedImage);
     OIV::ImageResidencyCache residency(std::move(processor), 1);
     const auto full =
-        residency.requestResidencyAsync(LLUTILS_TEXT("float-rgb.tif"), OIV::ImageResidencyCacheItemType::FullSize)
-            .get();
+        residency.requestResidencyAsync(LLUTILS_TEXT("float-rgb.tif"), OIV::ImageResidencyCacheItemType::FullSize).get();
     REQUIRE(full == expectedImage);
 
-    const auto thumbnail =
-        residency.requestResidencyAsync(LLUTILS_TEXT("float-rgb.tif"), OIV::ImageResidencyCacheItemType::Thumbnail)
-            .get();
+    const auto thumbnail = residency
+                               .requestResidencyAsync(LLUTILS_TEXT("float-rgb.tif"),
+                                                      OIV::ImageResidencyCacheItemType::Thumbnail)
+                               .get();
     REQUIRE(thumbnail);
     CHECK(thumbnail->GetTexelFormat() == IMCodec::TexelFormat::I_B8_G8_R8_A8);
     CHECK(thumbnail->GetWidth() == 128);
@@ -681,8 +706,7 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
     {
         std::ifstream metadata(cacheDir / "metadata.txt");
         std::string contents((std::istreambuf_iterator<char>(metadata)), std::istreambuf_iterator<char>());
-        CHECK(contents == "OIV-THUMBNAILS-1-WEBP-Q90 " + OIV::FormatReleaseVersion(OIV::CurrentVersion) +
-                               " 64 48\n");
+        CHECK(contents == "OIV-THUMBNAILS-1-WEBP-Q90 " + OIV::FormatReleaseVersion(OIV::CurrentVersion) + " 64 48\n");
     }
 
     {
@@ -704,6 +728,73 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
     }
     CHECK(std::distance(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{}) == 2);
     CHECK(countExtension(".webp") == 1);
+}
+
+TEST_CASE("Removed thumbnail requests cannot republish their cached path", "[Residency][ThumbnailCache][concurrency]")
+{
+    const auto root      = std::filesystem::temp_directory_path() /
+                           ("oiv-thumbnail-path-removal-" +
+                            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto inputFile = root / "source.png";
+    const auto cacheDir  = root / "Thumbnails";
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } cleanup{root};
+
+    IMCodec::ImageLoader loader;
+    OIV::ImageState state;
+    state.SetSelectedSource(CreateTestImage(1024, 768));
+    state.Refresh(OIV::ImageProcessingStage::RenderFormat);
+    LLUtils::Buffer encoded;
+    REQUIRE(loader.Encode(state.GetRetainedImage(OIV::ImageProcessingStage::RenderFormat), LLUTILS_TEXT("png"),
+                          encoded) == IMCodec::ImageResult::Success);
+    std::filesystem::create_directories(root);
+    std::ofstream output(inputFile, std::ios::binary);
+    REQUIRE(output);
+    output.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
+    REQUIRE(output.good());
+    output.close();
+
+    OIV::ImageResidencyCache residency(cacheDir, 1);
+    auto request = residency.requestResidencyAsync(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail);
+    REQUIRE(WaitUntil([&] { return OIV::ImageResidencyCacheTestAccess::HasThumbnailGeneration(residency); },
+                      std::chrono::seconds(10)));
+
+    auto residencyLock = OIV::ImageResidencyCacheTestAccess::LockResidency(residency);
+    REQUIRE(WaitUntil([&] { return !OIV::ImageResidencyCacheTestAccess::HasThumbnailGeneration(residency); },
+                      std::chrono::seconds(10)));
+    REQUIRE(WaitUntil(
+        [&]
+        {
+            if (!std::filesystem::exists(cacheDir))
+                return false;
+            return std::ranges::any_of(std::filesystem::directory_iterator(cacheDir),
+                                       std::filesystem::directory_iterator{},
+                                       [](const auto& entry) { return entry.path().extension() == ".webp"; });
+        },
+        std::chrono::seconds(10)));
+
+    // Removal occurs after the cache file is written but before its path can be published by the worker.
+    OIV::ImageResidencyCacheTestAccess::RemovePendingThumbnail(residency, inputFile.native());
+    residencyLock.unlock();
+    REQUIRE(WaitUntil([&] { return request.await_ready(); }, std::chrono::seconds(10)));
+    try
+    {
+        (void) request.get();
+    }
+    catch (...)
+    {
+    }
+
+    CHECK(residency.getResidencyState(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail) ==
+          OIV::ResidencyState::NotResident);
+    CHECK_FALSE(residency.getThumbnailCacheFilePath(inputFile.native()));
 }
 #endif
 

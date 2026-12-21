@@ -326,6 +326,49 @@ TEST_CASE("Stack limits handle zero frames and excessive skip counts", "[excepti
     CHECK(LLUtils::PlatformUtility::GetCallStack(-1).size() <= 64);
 }
 
+#if LLUTILS_PLATFORM == LLUTILS_PLATFORM_WIN32
+TEST_CASE("Windows stack symbol lookup does not wait for a busy DbgHelp mutex", "[exception][symbols][concurrency]")
+{
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"OIV_Symbol_Api_Mutex_Lock");
+    REQUIRE(mutex != nullptr);
+
+    std::latch acquired{1};
+    std::latch release{1};
+    std::atomic_bool ownsMutex{};
+    std::jthread owner(
+        [&]
+        {
+            ownsMutex = WaitForSingleObject(mutex, INFINITE) == WAIT_OBJECT_0;
+            acquired.count_down();
+            if (ownsMutex)
+            {
+                release.wait();
+                ReleaseMutex(mutex);
+            }
+        });
+    acquired.wait();
+    REQUIRE(ownsMutex.load());
+
+    std::atomic_bool lookupFinished{};
+    std::jthread lookup(
+        [&]
+        {
+            (void) LLUtils::PlatformUtility::GetCallStack();
+            lookupFinished = true;
+        });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (!lookupFinished.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool returnedWithoutWaiting = lookupFinished.load();
+
+    release.count_down();
+    lookup.join();
+    owner.join();
+    CloseHandle(mutex);
+    CHECK(returnedWithoutWaiting);
+}
+#endif
+
 TEST_CASE("Formatted exception reports include the captured call stack", "[exception]")
 {
     const Exception error(Code::RuntimeError, "CallStackTest", "report with call stack", false,
@@ -336,14 +379,14 @@ TEST_CASE("Formatted exception reports include the captured call stack", "[excep
     CHECK_THAT(report, ContainsSubstring("Stack:\n"));
     CHECK_THAT(report, ContainsSubstring(" at 0x"));
 #if defined(LLUTILS_ENABLE_DEBUG_SYMBOLS) && LLUTILS_ENABLE_DEBUG_SYMBOLS == 1
-#if LLUTILS_PLATFORM == LLUTILS_PLATFORM_LINUX && defined(LLUTILS_ENABLE_LINUX_SOURCE_INFO) &&                   \
-    LLUTILS_ENABLE_LINUX_SOURCE_INFO == 1
+    #if LLUTILS_PLATFORM == LLUTILS_PLATFORM_LINUX && defined(LLUTILS_ENABLE_LINUX_SOURCE_INFO) &&                     \
+        LLUTILS_ENABLE_LINUX_SOURCE_INFO == 1
     CHECK(std::any_of(error.GetDetails().stackTrace.begin(), error.GetDetails().stackTrace.end(),
                       [](const auto& frame) { return !frame.sourceFileName.empty() && frame.line != 0; }));
-#else
+    #else
     CHECK(std::any_of(error.GetDetails().stackTrace.begin(), error.GetDetails().stackTrace.end(),
                       [](const auto& frame) { return !frame.name.empty(); }));
-#endif
+    #endif
 #endif
 }
 

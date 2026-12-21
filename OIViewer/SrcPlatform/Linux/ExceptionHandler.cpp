@@ -1,6 +1,7 @@
 #include "ExceptionHandler.h"
 #include <gtk/gtk.h>
 #include <LLUtils/Emergency.h>
+#include <LLUtils/ExceptionFormatter.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -11,6 +12,7 @@
     #include <fcntl.h>
 #endif
 #include <iterator>
+#include <string>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <ucontext.h>
@@ -101,9 +103,7 @@ namespace OIV
 
         void ReportNativeSignal(int signalNumber, siginfo_t* info, void* context) noexcept
         {
-            // TODO(crash-reporting): First add Windows and Linux regression tests that reproduce a native fault
-            // interrupting symbol lookup while its lock is held and verify helper-thread reporting deadlocks. Then
-            // implement isolated post-fault symbol lookup to fix that scenario on both platforms.
+            // LLUtils captures raw frame addresses before attempting optional DWARF source lookup.
             if (detail::TryBeginExceptionReport())
             {
                 char message[192]{};
@@ -130,13 +130,24 @@ namespace OIV
                 }
                 *end = '\0';
 
+                std::string report(message);
+                try
+                {
+                    const auto stack = LLUtils::PlatformUtility::GetCallStack(1);
+                    report += "Call stack:\n";
+                    report += LLUtils::Exception::FormatStackTrace(stack);
+                }
+                catch (...)
+                {
+                    report += "Call stack: symbol lookup failed\n";
+                }
+
                 // The child execs before touching GTK, so the dialog does not inherit toolkit locks from the faulting
-                // process. Keep this path to fixed-buffer work and POSIX operations needed to show the report.
-                const auto length  = static_cast<std::size_t>(end - message);
-                const auto ignored = ::write(STDERR_FILENO, message, length);
+                // process. Keep UI work out of the handler and pass the completed diagnostic to the fresh process.
+                const auto ignored = ::write(STDERR_FILENO, report.data(), report.size());
                 (void) ignored;
                 char* const arguments[] = {const_cast<char*>("/proc/self/exe"), const_cast<char*>(DialogArgument),
-                                           message, nullptr};
+                                           report.data(), nullptr};
                 const auto child        = ::fork();
                 if (child == 0)
                 {

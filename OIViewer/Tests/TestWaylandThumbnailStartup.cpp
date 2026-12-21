@@ -51,6 +51,68 @@ namespace OIV
     };
 }  // namespace OIV
 
+TEST_CASE("Wayland thumbnail startup handles a large folder", "[oiviewer][wayland][integration][thumbnail][folder-index]")
+{
+    if (!std::getenv("OIV_RUN_WAYLAND_INTEGRATION_TESTS"))
+        SKIP("Set OIV_RUN_WAYLAND_INTEGRATION_TESTS=1 to open a real Wayland viewer window");
+    if (!std::getenv("WAYLAND_DISPLAY") || !std::getenv("XDG_RUNTIME_DIR"))
+        SKIP("Wayland display is not available");
+
+    LWS::PlatformContext platform;
+    REQUIRE(platform.Init({.backend = LWS::BackendId::Wayland}) == LWS::Result::Success);
+
+    TemporaryProfile profile;
+    const OIV::UserDirectories directories{.config = profile.path / "config",
+                                           .state  = profile.path / "state",
+                                           .cache  = profile.path / "cache"};
+    const auto resources = std::filesystem::path(OIV_TEST_CONFIGURATION_DIR).parent_path();
+    const auto settings  = directories.InitializeSettings(resources / "Configuration" / "Settings.json");
+    OIV::InterfacePreferences preferences;
+    preferences.thumbnailPanel = true;
+    REQUIRE(OIV::SaveInterfacePreferences(settings, preferences));
+
+    const auto folder = profile.path / "images";
+    std::filesystem::create_directories(folder);
+    const auto firstImage = folder / "image-0.png";
+    std::filesystem::copy_file(resources / "resize-picture.png", firstImage);
+    constexpr int imageCount = 256;
+    for (int index = 1; index < imageCount; ++index)
+        std::filesystem::create_hard_link(firstImage, folder / ("image-" + std::to_string(index) + ".png"));
+    const bool openFile = GENERATE(false, true);
+
+    auto watcher = OIV::CreateViewerFileWatcher();
+    OIV::ViewerSession session(
+        std::move(watcher), [&platform](std::move_only_function<void()> task)
+        { return platform.PostTask(std::move(task)) == LWS::Result::Success; }, directories.cache / "Thumbnails");
+    {
+        OIV::Viewer viewer(platform, session, directories, OIV::ResolveViewerResources(directories), {});
+        REQUIRE_NOTHROW(viewer.Init((openFile ? firstImage : folder).native(), {.renderer = OIV::RendererType::OpenGL},
+                                    {.clientSize = {800, 600}, .visible = true}));
+
+        bool thumbnailReady{};
+        bool timedOut{};
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        LWS::Timer poll(platform);
+        REQUIRE(poll.SetTargetWindow(&viewer.GetWindow().GetWindow()) == LWS::Result::Success);
+        poll.SetCallback(
+            [&]
+            {
+                const auto& thumbnails = viewer.GetWindow().GetThumbnailControl();
+                thumbnailReady = viewer.IsImageOpen() && thumbnails.Files().size() == imageCount &&
+                                 thumbnails.HasThumbnail(0);
+                timedOut = std::chrono::steady_clock::now() >= deadline;
+                if (thumbnailReady || timedOut)
+                    platform.RequestQuit();
+            });
+        poll.SetInterval(50);
+        CHECK(platform.RunMessageLoop() == LWS::LoopResult::Quit);
+        CHECK(thumbnailReady);
+        CHECK_FALSE(timedOut);
+        CHECK_FALSE(OIV::ViewerInitialFolderIndexTestAccess::DefersObsoleteScanDuringResize(viewer));
+    }
+    CHECK(platform.Shutdown() == LWS::Result::Success);
+}
+
 TEST_CASE("Wayland thumbnails preview a single opened file and watcher additions",
           "[oiviewer][wayland][integration][thumbnail][folder-index][file-watcher]")
 {
