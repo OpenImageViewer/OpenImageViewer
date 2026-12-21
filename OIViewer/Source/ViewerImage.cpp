@@ -535,6 +535,14 @@ namespace OIV
 
     void Viewer::RefreshThumbnailFiles()
     {
+        // The hidden attached control can have an empty viewport while the detached window is visible.
+        const auto requestVisibleThumbnailViewport = [this]
+        {
+            const auto& control = fThumbnailPopoutWindow.IsVisible() && fThumbnailPopoutControl
+                                      ? *fThumbnailPopoutControl
+                                      : fWindow.GetThumbnailControl();
+            UpdateThumbnailRequests(control.GetViewport());
+        };
         if (!fSession.fBrowseSessionController)
         {
             fThumbnailLoadingFile.reset();
@@ -585,7 +593,7 @@ namespace OIV
             UpdateThumbnailPanelVisibility();
             RestoreThumbnailPopoutIfReady();
             // A refresh may leave the viewport unchanged, so it must not depend on another scroll event to start work.
-            UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+            requestVisibleThumbnailViewport();
             return;
         }
         const auto& previousFiles = fWindow.GetThumbnailControl().Files();
@@ -613,7 +621,7 @@ namespace OIV
         selectActiveThumbnail();
         UpdateThumbnailPanelVisibility();
         RestoreThumbnailPopoutIfReady();
-        UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+        requestVisibleThumbnailViewport();
     }
 
     void Viewer::UpdateThumbnailPanelVisibility()
@@ -865,18 +873,33 @@ namespace OIV
                                                       });
                 const auto copyFullPath      = action("Copy full path", [path, copyText]
                                                       { copyText(LLUTILS_TEXT("Unable to copy full path"), path); });
+                const auto showImageInFolder = action("Show image in folder",
+                                                       [this, path]
+                                                       {
+                                                           if (!ShellCommandHandler::RevealFile(path))
+                                                               SetUserMessage(
+                                                                   LLUTILS_TEXT("Unable to reveal the image"));
+                                                       });
                 const auto moveToRecycleBin  = action("Move to Recycle Bin", [this, path] { DeleteFile(path, false); });
                 const auto deletePermanently = action("Delete Permanently", [this, path] { DeleteFile(path, true); });
-                const auto revealInExplorer  = action("Open in File Explorer",
-                                                      [this, path]
-                                                      {
-                                                         if (!ShellCommandHandler::RevealFile(path))
-                                                             SetUserMessage(LLUTILS_TEXT("Unable to reveal the file"));
-                                                      });
+                const auto showThumbnailInFolder = action("Show thumbnail in folder",
+                                                          [this, path]
+                                                          {
+                                                              const auto thumbnailPath =
+                                                                  fSession.fImageResidencyCache
+                                                                      ? fSession.fImageResidencyCache
+                                                                            ->getThumbnailCacheFilePath(path)
+                                                                      : std::nullopt;
+                                                              if (!thumbnailPath ||
+                                                                  !ShellCommandHandler::RevealFile(
+                                                                      thumbnailPath->native()))
+                                                                  SetUserMessage(
+                                                                      LLUTILS_TEXT("Unable to reveal the thumbnail"));
+                                                          });
                 return std::vector<LWSUI::ContextMenuItem>{
                     copyFileName,     copyFullPath,      LWSUI::ContextMenuItem::Separator(),
-                    moveToRecycleBin, deletePermanently, LWSUI::ContextMenuItem::Separator(),
-                    revealInExplorer};
+                    showImageInFolder, LWSUI::ContextMenuItem::Separator(), moveToRecycleBin,
+                    deletePermanently, LWSUI::ContextMenuItem::Separator(), showThumbnailInFolder};
             });
     }
 
@@ -1168,19 +1191,19 @@ namespace OIV
         if (itemType == ImageResidencyCacheItemType::Thumbnail)
         {
             const auto& files = fWindow.GetThumbnailControl().Files();
-            if (auto it = fThumbnailTasks.find(file); it != fThumbnailTasks.end())
+            const auto fileIt = std::ranges::find(files, file);
+            if (fileIt != files.end() && change.state == ResidencyState::Resident && change.value &&
+                (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible()))
             {
-                const size_t index = it->second;
-                if (index < files.size() && files[index] == file && change.state == ResidencyState::Resident &&
-                    change.value && (fShowThumbnailPanel || fThumbnailPopoutWindow.IsVisible()))
-                {
-                    auto bitmap = GetThumbnailBitmap(change.value);
-                    fWindow.GetThumbnailControl().SetThumbnail(index, bitmap);
-                    if (fThumbnailPopoutControl)
-                        fThumbnailPopoutControl->SetThumbnail(index, std::move(bitmap));
-                }
-                fThumbnailTasks.erase(it);
+                // Watcher insertions can invalidate a queued index or clear its task entry before the decode finishes.
+                // The path is the stable identity, so resolve the current slot when the cache publishes the result.
+                const size_t index = static_cast<size_t>(fileIt - files.begin());
+                auto bitmap = GetThumbnailBitmap(change.value);
+                fWindow.GetThumbnailControl().SetThumbnail(index, bitmap);
+                if (fThumbnailPopoutControl)
+                    fThumbnailPopoutControl->SetThumbnail(index, std::move(bitmap));
             }
+            fThumbnailTasks.erase(file);
             QueueBackgroundThumbnailBatch();
         }
         else if (itemType == ImageResidencyCacheItemType::FullSize)
