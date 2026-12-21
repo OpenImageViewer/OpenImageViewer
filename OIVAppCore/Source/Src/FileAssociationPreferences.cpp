@@ -72,7 +72,9 @@ namespace OIV
             for (const auto& location : preferences.executables)
                 locations.push_back(LLUtils::StringUtility::ToAString(location));
             const auto content =
-                nlohmann::json{{"suppressAll", preferences.suppressAll}, {"executables", std::move(locations)}}.dump() +
+                nlohmann::json{{"dataVersion", 1},
+                               {"suppressAll", preferences.suppressAll},
+                               {"executables", std::move(locations)}}.dump() +
                 "\r\n";
             WriteFileAtomically(path, std::as_bytes(std::span(content.data(), content.size())));
         }

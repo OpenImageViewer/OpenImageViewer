@@ -98,6 +98,14 @@ namespace OIV
             return result;
         try
         {
+            if (!profile.contains("metadata") || !profile["metadata"].is_object())
+                profile["metadata"] = Json::object();
+            auto& metadata = profile["metadata"];
+            if (!metadata.contains("templateVersion"))
+                metadata["templateVersion"] = 1;
+            if (!metadata.contains("dataVersion"))
+                metadata["dataVersion"] = 1;
+
             const Json updated = LWSSettings::SettingsStorage::EncodeValues(values).at("values");
             for (const auto& [id, value] : updated.items())
             {

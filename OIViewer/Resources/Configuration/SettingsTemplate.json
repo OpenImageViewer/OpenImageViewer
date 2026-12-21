@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "templateVersion": 1,
   "children": [
     {
       "type": "group",
