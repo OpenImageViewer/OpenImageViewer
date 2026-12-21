@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_message.hpp>
 #include "SrcPlatform/Linux/FileAssociations.h"
+#include "SrcPlatform/Linux/DesktopIdentity.h"
 
 #include <gio/gdesktopappinfo.h>
 #include <glib/gstdio.h>
@@ -52,6 +53,7 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     IsolatedDesktop desktop;
     using Action              = OIV::FileAssociationAction;
     using Kind                = OIV::FileAssociationNotice::Kind;
+    const auto desktopId      = std::string(OIV::Linux::WaylandAppId) + ".desktop";
     const auto executablePath = desktop.root / "viewer with spaces % \" $ `";
     // A wrapper keeps argv[0] as "touch" for multicall implementations such as uutils coreutils.
     std::ofstream(executablePath) << "#!/bin/sh\nexec /usr/bin/touch \"$@\"\n";
@@ -92,7 +94,7 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     std::filesystem::create_directories(iconPath.parent_path());
     std::ofstream(iconPath) << "test icon";
     // The real binary sits beside Resources; give the disposable test app the same layout.
-    const auto desktopEntry  = desktop.root / "data/applications/org.openimageviewer.OIViewer.desktop";
+    const auto desktopEntry  = desktop.root / "data/applications" / desktopId;
     GKeyFile* desktopKeyFile = g_key_file_new();
     REQUIRE(g_key_file_load_from_file(desktopKeyFile, desktopEntry.c_str(), G_KEY_FILE_NONE, nullptr));
     gchar* configuredIcon = g_key_file_get_string(desktopKeyFile, "Desktop Entry", "Icon", nullptr);
@@ -101,13 +103,11 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     g_free(configuredIcon);
     g_key_file_unref(desktopKeyFile);
     REQUIRE(DefaultApplication("application/octet-stream") == binaryDefault);
-    REQUIRE(DefaultApplication("image/png", "org.openimageviewer.OIViewer.desktop") ==
-            "org.openimageviewer.OIViewer.desktop");
-    REQUIRE(DefaultApplication("image/jpeg", "org.openimageviewer.OIViewer.desktop") ==
-            "org.openimageviewer.OIViewer.desktop");
+    REQUIRE(DefaultApplication("image/png", desktopId.c_str()) == desktopId);
+    REQUIRE(DefaultApplication("image/jpeg", desktopId.c_str()) == desktopId);
     // Launch through GIO as a file manager would. The disposable executable records the exact file argument.
     const auto openedFile = desktop.root / "opened image % \" $ `.png";
-    GAppInfo* installed   = G_APP_INFO(g_desktop_app_info_new("org.openimageviewer.OIViewer.desktop"));
+    GAppInfo* installed   = G_APP_INFO(g_desktop_app_info_new(desktopId.c_str()));
     REQUIRE(installed != nullptr);
     GFile* file = g_file_new_for_path(openedFile.c_str());
     GList files{.data = file};
@@ -122,8 +122,7 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     REQUIRE(OIV::Linux::ManageFileAssociations(desktop.root / "config/OIViewer", extensions, "/usr/bin/false",
                                                Action::Remove)
                 .kind == Kind::ActionFailed);
-    REQUIRE(DefaultApplication("image/png", "org.openimageviewer.OIViewer.desktop") ==
-            "org.openimageviewer.OIViewer.desktop");
+    REQUIRE(DefaultApplication("image/png", desktopId.c_str()) == desktopId);
     OIV::FileAssociationModel selection;
     selection.Refresh(OIV::Linux::ReadFileAssociations({"png", "jpg", "jpeg"}, executable));
     selection.Select("png", false);
@@ -133,21 +132,19 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     INFO(removedOne);
     REQUIRE(removedOne.empty());
     REQUIRE(DefaultApplication("image/png", "previous.desktop") == "previous.desktop");
-    REQUIRE(DefaultApplication("image/jpeg", "org.openimageviewer.OIViewer.desktop") ==
-            "org.openimageviewer.OIViewer.desktop");
-    REQUIRE(std::filesystem::exists(desktop.root / "data/applications/org.openimageviewer.OIViewer.desktop"));
+    REQUIRE(DefaultApplication("image/jpeg", desktopId.c_str()) == desktopId);
+    REQUIRE(std::filesystem::exists(desktop.root / "data/applications" / desktopId));
     selection.Refresh(OIV::Linux::ReadFileAssociations({"png", "jpg", "jpeg"}, executable));
     REQUIRE(selection.PendingCount() == 0);
     selection.Select("png", true);
     REQUIRE(OIV::Linux::UpdateFileAssociations(desktop.root / "config/OIViewer", selection.Entries(), executable, {})
                 .empty());
-    REQUIRE(DefaultApplication("image/png", "org.openimageviewer.OIViewer.desktop") ==
-            "org.openimageviewer.OIViewer.desktop");
+    REQUIRE(DefaultApplication("image/png", desktopId.c_str()) == desktopId);
     REQUIRE(run(Action::Add).kind == Kind::Completed);
     REQUIRE(run(Action::Remove).kind == Kind::Completed);
     REQUIRE(DefaultApplication("image/png", "previous.desktop") == "previous.desktop");
     REQUIRE(run(Action::Check).kind == Kind::Prompt);
-    REQUIRE_FALSE(std::filesystem::exists(desktop.root / "data/applications/org.openimageviewer.OIViewer.desktop"));
+    REQUIRE_FALSE(std::filesystem::exists(desktop.root / "data/applications" / desktopId));
 
     REQUIRE(run(Action::Add).kind == Kind::Completed);
     const auto laterPath = desktop.root / "data/applications/later.desktop";
@@ -169,5 +166,5 @@ TEST_CASE("Linux associations use codec MIME types and preserve user choices", "
     REQUIRE(OIV::Linux::ManageFileAssociations(desktop.root / "config/OIViewer", extensions, executable, Action::Add,
                                                cancelled.get_token())
                 .message.empty());
-    REQUIRE_FALSE(std::filesystem::exists(desktop.root / "data/applications/org.openimageviewer.OIViewer.desktop"));
+    REQUIRE_FALSE(std::filesystem::exists(desktop.root / "data/applications" / desktopId));
 }
