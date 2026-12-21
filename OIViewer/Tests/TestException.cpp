@@ -5,6 +5,7 @@
 #include "HandledException.h"
 #include <LLUtils/Logging/Logger.h>
 #include <LLUtils/Logging/LogFileSink.h>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -323,6 +324,27 @@ TEST_CASE("Stack limits handle zero frames and excessive skip counts", "[excepti
     CHECK(one.find("second") == std::string::npos);
     CHECK(LLUtils::PlatformUtility::GetCallStack(100000).empty());
     CHECK(LLUtils::PlatformUtility::GetCallStack(-1).size() <= 64);
+}
+
+TEST_CASE("Formatted exception reports include the captured call stack", "[exception]")
+{
+    const Exception error(Code::RuntimeError, "CallStackTest", "report with call stack", false,
+                          Exception::Mode::Exception, 0);
+    REQUIRE_FALSE(error.GetDetails().stackTrace.empty());
+
+    const auto report = LLUtils::FormatException(error.GetDetails());
+    CHECK_THAT(report, ContainsSubstring("Stack:\n"));
+    CHECK_THAT(report, ContainsSubstring(" at 0x"));
+#if defined(LLUTILS_ENABLE_DEBUG_SYMBOLS) && LLUTILS_ENABLE_DEBUG_SYMBOLS == 1
+#if LLUTILS_PLATFORM == LLUTILS_PLATFORM_LINUX && defined(LLUTILS_ENABLE_LINUX_SOURCE_INFO) &&                   \
+    LLUTILS_ENABLE_LINUX_SOURCE_INFO == 1
+    CHECK(std::any_of(error.GetDetails().stackTrace.begin(), error.GetDetails().stackTrace.end(),
+                      [](const auto& frame) { return !frame.sourceFileName.empty() && frame.line != 0; }));
+#else
+    CHECK(std::any_of(error.GetDetails().stackTrace.begin(), error.GetDetails().stackTrace.end(),
+                      [](const auto& frame) { return !frame.name.empty(); }));
+#endif
+#endif
 }
 
 TEST_CASE("Handled callback reporting stays nonfatal and avoids duplicate LLUtils events", "[exception]")

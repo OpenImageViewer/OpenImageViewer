@@ -1,6 +1,8 @@
 #pragma once
 #include "ExceptionReporting.h"
+#include <array>
 #include <optional>
+#include <signal.h>
 
 namespace OIV
 {
@@ -17,6 +19,8 @@ namespace OIV
       private:
 
         std::terminate_handler fPreviousTerminate;
+        std::array<struct sigaction, 11> fPreviousSignals{};
+        std::array<bool, 11> fInstalledSignals{};
     };
 
     // Handle only the private dialog subprocess before normal startup and handler registration.
