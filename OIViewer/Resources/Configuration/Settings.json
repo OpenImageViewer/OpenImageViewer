@@ -1,4 +1,8 @@
 {
+  "metadata": {
+    "templateVersion": 1,
+    "dataVersion": 1
+  },
   "system": {
     "loglevel": "info",
     "windowsmouseinputsource": "rawinput",

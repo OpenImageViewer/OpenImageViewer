@@ -148,7 +148,7 @@ namespace OIV
             // Revalidate while holding the gate, before the only recursive delete in the storage lifecycle.
             ValidateCleanupBoundary(fDirectories);
             std::filesystem::remove_all(fDirectories.GeneratedCache());
-            const auto content = nlohmann::json{{"version", version}}.dump() + "\r\n";
+            const auto content = nlohmann::json{{"dataVersion", 1}, {"version", version}}.dump() + "\r\n";
             WriteFileAtomically(marker, std::as_bytes(std::span(content.data(), content.size())));
             fCacheLease->Unlock();
         }

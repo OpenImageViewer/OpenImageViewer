@@ -116,6 +116,7 @@ namespace OIV
     void SaveViewerLayout(const std::filesystem::path& path, const ViewerLayout& layout)
     {
         Json document              = Json::object();
+        document["dataVersion"]   = 1;
         Json main                  = WritePlacement(layout.main);
         main["maximized"]          = layout.mainMaximized;
         document["mainWindow"]     = std::move(main);
