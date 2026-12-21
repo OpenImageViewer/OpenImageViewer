@@ -211,31 +211,30 @@ namespace OIV
         if (!fThumbnailDiskCacheEnabled.load(std::memory_order_relaxed) || fThumbnailCacheDirectory.empty())
             return {};
 
-        std::shared_lock lock(fThumbnailCacheImagesMutex);
-        const auto found = fCachedThumbnailPaths.find(sourcePath);
-        if (found == fCachedThumbnailPaths.end())
-            return {};
+        std::filesystem::path cachedPath;
+        {
+            std::shared_lock lock(fThumbnailCacheImagesMutex);
+            const auto found = fCachedThumbnailPaths.find(sourcePath);
+            if (found == fCachedThumbnailPaths.end())
+                return {};
+            cachedPath = found->second;
+        }
+
         std::error_code error;
-        return std::filesystem::is_regular_file(found->second, error) && !error ? std::optional{found->second}
-                                                                                : std::nullopt;
+        return std::filesystem::is_regular_file(cachedPath, error) && !error ? std::optional{std::move(cachedPath)}
+                                                                             : std::nullopt;
     }
 
-    void ImageResidencyCacheProcessor::ForgetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath,
-                                                                 bool invalidatePending)
+    void ImageResidencyCacheProcessor::ForgetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath)
     {
         const std::unique_lock lock(fThumbnailCacheImagesMutex);
-        if (invalidatePending)
-            fThumbnailCachePathEpoch.fetch_add(1, std::memory_order_relaxed);
         fCachedThumbnailPaths.erase(sourcePath);
     }
 
     void ImageResidencyCacheProcessor::RememberCachedThumbnailPath(const LLUtils::native_string_type& sourcePath,
-                                                                   const std::filesystem::path& cachePath,
-                                                                   std::uint64_t pathEpoch)
+                                                                   const std::filesystem::path& cachePath)
     {
         const std::unique_lock lock(fThumbnailCacheImagesMutex);
-        if (fThumbnailCachePathEpoch.load(std::memory_order_relaxed) != pathEpoch)
-            return;
         fCachedThumbnailPaths.insert_or_assign(sourcePath, cachePath);
     }
 
@@ -257,8 +256,7 @@ namespace OIV
     bool ImageResidencyCacheProcessor::ProcessThumbnailRequest(const LLUtils::native_string_type& filePath,
                                                                ImageResidencyCacheValue sourceImage,
                                                                ImageResidencyCacheValue& outValue,
-                                                               std::optional<std::filesystem::path>* cachePathOut,
-                                                               std::uint64_t* cachePathEpochOut)
+                                                               std::optional<std::filesystem::path>* cachePathOut)
     {
         if (!fThumbnailCacheDirectoryPrefix.empty() &&
             NormalizePathForPrefixCheck(std::filesystem::path(filePath)).starts_with(fThumbnailCacheDirectoryPrefix))
@@ -273,10 +271,7 @@ namespace OIV
             return outValue != nullptr;
         }
 
-        ForgetCachedThumbnailPath(filePath, false);
-        const auto cachePathEpoch = fThumbnailCachePathEpoch.load(std::memory_order_relaxed);
-        if (cachePathEpochOut)
-            *cachePathEpochOut = cachePathEpoch;
+        ForgetCachedThumbnailPath(filePath);
         // Resolve the content-addressed cache key before generation so requests for duplicate content share one result.
         std::optional<std::filesystem::path> cachePath;
         std::optional<uint64_t> contentHash;
@@ -514,7 +509,6 @@ namespace OIV
         LL_LOG(ResidencyLog(), LLUtils::LogLevel::Debug, "Decode request version {}", request.version);
         ImageResidencyCacheValue value{};
         std::optional<std::filesystem::path> thumbnailCachePath;
-        std::uint64_t thumbnailCachePathEpoch{};
         bool requestSucceeded            = false;
         const auto& [filePath, itemType] = request.key;
         if (itemType == ImageResidencyCacheItemType::Thumbnail)
@@ -526,8 +520,7 @@ namespace OIV
             }
             if (fDefaultProcessor)
                 requestSucceeded = fDefaultProcessor->ProcessThumbnailRequest(filePath, std::move(fullImage), value,
-                                                                              &thumbnailCachePath,
-                                                                              &thumbnailCachePathEpoch);
+                                                                              &thumbnailCachePath);
             else
             {
                 value            = MakeThumbnail(std::move(fullImage));
@@ -540,10 +533,8 @@ namespace OIV
         LL_LOG(ResidencyLog(), requestSucceeded ? LLUtils::LogLevel::Debug : LLUtils::LogLevel::Warning,
                "Decode version {} completed: {}", request.version, requestSucceeded);
         const auto state = requestSucceeded ? ResidencyState::Resident : ResidencyState::Failed;
-        if (CommitCompletion(request.key, request.version, state, value))
+        if (CommitCompletion(request.key, request.version, state, value, thumbnailCachePath))
         {
-            if (requestSucceeded && thumbnailCachePath && fDefaultProcessor)
-                fDefaultProcessor->RememberCachedThumbnailPath(filePath, *thumbnailCachePath, thumbnailCachePathEpoch);
             PublishResidencyChanged(request.key, state,
                                     requestSucceeded && itemType == ImageResidencyCacheItemType::Thumbnail
                                         ? value
@@ -553,10 +544,12 @@ namespace OIV
         return requestSucceeded ? value : ImageResidencyCacheValue{};
     }
 
-    // A removed or superseded request may still finish, but it must leave the cache and its listeners alone.
-    // Callers publish after the lock has been released and control when their ticket becomes ready.
+    // A removed or superseded request may still finish, but it must leave the cache and its listeners alone. Record a
+    // thumbnail path under the same request lock as the version check so removal cannot race with path publication.
+    // Callers publish residency changes after the lock has been released.
     bool ImageResidencyCache::CommitCompletion(const ImageResidencyCacheKey& key, std::uint64_t version,
-                                               ResidencyState state, const ImageResidencyCacheValue& value)
+                                               ResidencyState state, const ImageResidencyCacheValue& value,
+                                               const std::optional<std::filesystem::path>& thumbnailCachePath)
     {
         std::lock_guard lock(fMutex);
         const auto pending = fPendingTasks.find(key);
@@ -570,6 +563,8 @@ namespace OIV
         else
             fResidentCache.Clear(key);
 
+        if (state == ResidencyState::Resident && thumbnailCachePath && fDefaultProcessor)
+            fDefaultProcessor->RememberCachedThumbnailPath(std::get<0>(key), *thumbnailCachePath);
         fPendingTasks.erase(pending);
         return true;
     }
@@ -631,7 +626,6 @@ namespace OIV
                                     return;
                                 }
                                 std::optional<std::filesystem::path> thumbnailCachePath;
-                                std::uint64_t thumbnailCachePathEpoch{};
                                 try
                                 {
                                     // Derive from the full decode on its worker to avoid starting a second
@@ -639,8 +633,7 @@ namespace OIV
                                     // queued full-size work; enqueuing requires bridging two task handles.
                                     if (fDefaultProcessor)
                                         fDefaultProcessor->ProcessThumbnailRequest(std::get<0>(key), fullTicket.get(),
-                                                                                   thumbnail, &thumbnailCachePath,
-                                                                                   &thumbnailCachePathEpoch);
+                                                                                   thumbnail, &thumbnailCachePath);
                                     else
                                         thumbnail = MakeThumbnail(fullTicket.get());
                                 }
@@ -649,14 +642,11 @@ namespace OIV
                                     // The deferred ticket must complete even if thumbnail processing throws.
                                 }
                                 const auto state = thumbnail ? ResidencyState::Resident : ResidencyState::NotResident;
-                                const bool completed = CommitCompletion(key, version, state, thumbnail);
+                                const bool completed = CommitCompletion(key, version, state, thumbnail,
+                                                                        thumbnailCachePath);
                                 thumbnailTask.SetValue(thumbnail);
                                 if (completed)
                                 {
-                                    if (thumbnail && thumbnailCachePath && fDefaultProcessor)
-                                        fDefaultProcessor->RememberCachedThumbnailPath(std::get<0>(key),
-                                                                                       *thumbnailCachePath,
-                                                                                       thumbnailCachePathEpoch);
                                     PublishResidencyChanged(key, state, std::move(thumbnail));
                                 }
                             }))
@@ -680,12 +670,11 @@ namespace OIV
     void ImageResidencyCache::removeResidency(const LLUtils::native_string_type& filePath,
                                               ImageResidencyCacheItemType itemType)
     {
-        ClearResidency({filePath, itemType}, false);
-        if (itemType == ImageResidencyCacheItemType::Thumbnail && fDefaultProcessor)
-            fDefaultProcessor->ForgetCachedThumbnailPath(filePath);
+        ClearResidency({filePath, itemType}, false, itemType == ImageResidencyCacheItemType::Thumbnail);
     }
 
-    void ImageResidencyCache::ClearResidency(const ImageResidencyCacheKey& key, bool pendingOnly)
+    void ImageResidencyCache::ClearResidency(const ImageResidencyCacheKey& key, bool pendingOnly,
+                                             bool forgetThumbnailPath)
     {
         TicketID task;
         ResidencyState previousState;
@@ -707,6 +696,8 @@ namespace OIV
                     fPendingTasks.erase(pending);
                 }
             }
+            if (forgetThumbnailPath && fDefaultProcessor)
+                fDefaultProcessor->ForgetCachedThumbnailPath(std::get<0>(key));
         }
         if (task.await_ready() == false)
         {

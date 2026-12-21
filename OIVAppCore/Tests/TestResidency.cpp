@@ -312,6 +312,12 @@ namespace OIV
             return !cache.fDefaultProcessor->fThumbnailGenerations.empty();
         }
 
+        static size_t ThumbnailGenerationCount(ImageResidencyCache& cache)
+        {
+            std::shared_lock lock(cache.fDefaultProcessor->fThumbnailCacheImagesMutex);
+            return cache.fDefaultProcessor->fThumbnailGenerations.size();
+        }
+
         static std::unique_lock<std::mutex> LockResidency(ImageResidencyCache& cache)
         {
             return std::unique_lock(cache.fMutex);
@@ -795,6 +801,81 @@ TEST_CASE("Removed thumbnail requests cannot republish their cached path", "[Res
     CHECK(residency.getResidencyState(inputFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail) ==
           OIV::ResidencyState::NotResident);
     CHECK_FALSE(residency.getThumbnailCacheFilePath(inputFile.native()));
+}
+
+TEST_CASE("Removing one thumbnail does not block another in-flight cache path",
+          "[Residency][ThumbnailCache][concurrency]")
+{
+    const auto root       = std::filesystem::temp_directory_path() /
+                            ("oiv-thumbnail-path-independent-removal-" +
+                             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto firstFile  = root / "first.png";
+    const auto secondFile = root / "second.png";
+    const auto cacheDir   = root / "Thumbnails";
+    struct Cleanup
+    {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } cleanup{root};
+
+    IMCodec::ImageLoader loader;
+    const auto writeSource = [&](const std::filesystem::path& path, IMCodec::ImageSharedPtr image)
+    {
+        OIV::ImageState state;
+        state.SetSelectedSource(std::move(image));
+        state.Refresh(OIV::ImageProcessingStage::RenderFormat);
+        LLUtils::Buffer encoded;
+        REQUIRE(loader.Encode(state.GetRetainedImage(OIV::ImageProcessingStage::RenderFormat), LLUTILS_TEXT("png"),
+                              encoded) == IMCodec::ImageResult::Success);
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream output(path, std::ios::binary);
+        REQUIRE(output);
+        output.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
+        REQUIRE(output.good());
+    };
+    writeSource(firstFile, CreateTestImage(1024, 768));
+    writeSource(secondFile, CreateTestImage(1536, 1152));
+
+    OIV::ImageResidencyCache residency(cacheDir, 2);
+    auto firstRequest  = residency.requestResidencyAsync(firstFile.native(),
+                                                         OIV::ImageResidencyCacheItemType::Thumbnail);
+    auto secondRequest = residency.requestResidencyAsync(secondFile.native(),
+                                                         OIV::ImageResidencyCacheItemType::Thumbnail);
+    REQUIRE(WaitUntil([&] { return OIV::ImageResidencyCacheTestAccess::ThumbnailGenerationCount(residency) == 2; },
+                      std::chrono::seconds(10)));
+
+    auto residencyLock = OIV::ImageResidencyCacheTestAccess::LockResidency(residency);
+    REQUIRE(WaitUntil(
+        [&]
+        {
+            if (!std::filesystem::exists(cacheDir))
+                return false;
+            const auto count = std::ranges::count_if(std::filesystem::directory_iterator(cacheDir),
+                                                     std::filesystem::directory_iterator{}, [](const auto& entry)
+                                                     { return entry.path().extension() == ".webp"; });
+            return count == 2 && OIV::ImageResidencyCacheTestAccess::ThumbnailGenerationCount(residency) == 0;
+        },
+        std::chrono::seconds(10)));
+
+    // Both paths have been generated and their workers are held before completion; removing the first must not
+    // invalidate publication of the second path.
+    OIV::ImageResidencyCacheTestAccess::RemovePendingThumbnail(residency, firstFile.native());
+    residencyLock.unlock();
+    REQUIRE(
+        WaitUntil([&] { return firstRequest.await_ready() && secondRequest.await_ready(); }, std::chrono::seconds(10)));
+    (void) firstRequest.get();
+    REQUIRE(secondRequest.get());
+
+    CHECK(residency.getResidencyState(firstFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail) ==
+          OIV::ResidencyState::NotResident);
+    CHECK_FALSE(residency.getThumbnailCacheFilePath(firstFile.native()));
+    CHECK(residency.getResidencyState(secondFile.native(), OIV::ImageResidencyCacheItemType::Thumbnail) ==
+          OIV::ResidencyState::Resident);
+    CHECK(residency.getThumbnailCacheFilePath(secondFile.native()));
 }
 #endif
 
