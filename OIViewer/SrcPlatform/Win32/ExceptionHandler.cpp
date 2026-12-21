@@ -73,6 +73,9 @@ namespace OIV
 
         LONG WINAPI ReportNativeException(EXCEPTION_POINTERS* pointers) noexcept
         {
+            // TODO(crash-reporting): First add Windows and Linux regression tests that reproduce a native fault
+            // interrupting symbol lookup while its lock is held and verify helper-thread reporting deadlocks. Then
+            // implement isolated post-fault symbol lookup to fix that scenario on both platforms.
             if (detail::TryBeginExceptionReport())
             {
                 // Avoid the heap, symbol APIs and ordinary exception/logging callbacks on the faulting thread. These

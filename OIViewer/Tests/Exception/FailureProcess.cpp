@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <barrier>
+#include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <stdexcept>
@@ -57,6 +58,15 @@ namespace
             return false;
         RaiseException(TestExceptionCode, 0, 0, nullptr);
         return RemoveVectoredExceptionHandler(handler) != 0;
+    }
+#endif
+
+#if !defined(_WIN32)
+    [[noreturn]] void TriggerNativeFault() noexcept
+    {
+        auto* address = reinterpret_cast<volatile int*>(std::uintptr_t{1});
+        *address      = 1;
+        std::abort();
     }
 #endif
 }  // namespace
@@ -337,6 +347,9 @@ int main(int argc, char* argv[])
         }
         if (scenario == "native-short-record")
             RaiseException(EXCEPTION_IN_PAGE_ERROR, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+#else
+        if (scenario == "native-fault")
+            TriggerNativeFault();
 #endif
         return 2;
     }

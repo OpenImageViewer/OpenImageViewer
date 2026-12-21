@@ -3,12 +3,20 @@
 #include <LLUtils/Emergency.h>
 
 #include <cerrno>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#if defined(OIV_TEST_EXCEPTION_PROCESS)
+    #include <fcntl.h>
+#endif
+#include <iterator>
 #include <spawn.h>
 #include <sys/wait.h>
-#include <tuple>
+#include <ucontext.h>
 #include <unistd.h>
+
+extern char** environ;
 
 namespace OIV
 {
@@ -16,6 +24,137 @@ namespace OIV
     {
         constexpr char DialogArgument[] = "--oiv-internal-exception-dialog";
         constexpr char Fallback[]       = "OIViewer encountered an unhandled exception. Diagnostics are unavailable.\n";
+        // Register synchronous faults and fatal resource/runtime failures. SIGINT, SIGTERM, SIGHUP, and SIGPIPE have
+        // normal application-level meanings and must retain their default or existing handlers.
+        constexpr int NativeSignals[] = {SIGSEGV, SIGBUS,  SIGILL,  SIGFPE,  SIGABRT,  SIGTRAP,
+                                         SIGSYS,  SIGXCPU, SIGXFSZ, SIGQUIT, SIGSTKFLT};
+
+        char* AppendUnsigned(char* output, std::uint64_t value, unsigned base) noexcept
+        {
+            constexpr char Digits[] = "0123456789abcdef";
+            char reversed[2 * sizeof(value)]{};
+            std::size_t count{};
+            do
+            {
+                reversed[count++] = Digits[value % base];
+                value /= base;
+            } while (value != 0);
+            while (count != 0)
+                *output++ = reversed[--count];
+            return output;
+        }
+
+        char* AppendText(char* output, const char* text) noexcept
+        {
+            while (*text != '\0')
+                *output++ = *text++;
+            return output;
+        }
+
+        const char* NativeName(int signalNumber) noexcept
+        {
+            switch (signalNumber)
+            {
+                case SIGSEGV:
+                    return "Segmentation fault";
+                case SIGBUS:
+                    return "Bus error";
+                case SIGILL:
+                    return "Illegal instruction";
+                case SIGFPE:
+                    return "Arithmetic exception";
+                case SIGABRT:
+                    return "Aborted";
+                case SIGTRAP:
+                    return "Trace or breakpoint trap";
+                case SIGSYS:
+                    return "Bad system call";
+                case SIGXCPU:
+                    return "CPU time limit exceeded";
+                case SIGXFSZ:
+                    return "File size limit exceeded";
+                case SIGQUIT:
+                    return "Quit signal";
+                case SIGSTKFLT:
+                    return "Coprocessor stack fault";
+                default:
+                    return "Native exception";
+            }
+        }
+
+        std::uintptr_t FaultingInstructionPointer(void* context) noexcept
+        {
+            if (context == nullptr)
+                return 0;
+#if defined(__x86_64__)
+            return static_cast<std::uintptr_t>(static_cast<ucontext_t*>(context)->uc_mcontext.gregs[REG_RIP]);
+#elif defined(__i386__)
+            return static_cast<std::uintptr_t>(static_cast<ucontext_t*>(context)->uc_mcontext.gregs[REG_EIP]);
+#elif defined(__aarch64__)
+            return static_cast<std::uintptr_t>(static_cast<ucontext_t*>(context)->uc_mcontext.pc);
+#elif defined(__arm__)
+            return static_cast<std::uintptr_t>(static_cast<ucontext_t*>(context)->uc_mcontext.arm_pc);
+#else
+            return 0;
+#endif
+        }
+
+        void ReportNativeSignal(int signalNumber, siginfo_t* info, void* context) noexcept
+        {
+            // TODO(crash-reporting): First add Windows and Linux regression tests that reproduce a native fault
+            // interrupting symbol lookup while its lock is held and verify helper-thread reporting deadlocks. Then
+            // implement isolated post-fault symbol lookup to fix that scenario on both platforms.
+            if (detail::TryBeginExceptionReport())
+            {
+                char message[192]{};
+                auto* end = AppendText(message, NativeName(signalNumber));
+                end       = AppendText(end, " (signal ");
+                end       = AppendUnsigned(end, static_cast<unsigned>(signalNumber), 10);
+                if (info != nullptr && (signalNumber == SIGSEGV || signalNumber == SIGBUS || signalNumber == SIGILL ||
+                                        signalNumber == SIGFPE || signalNumber == SIGTRAP))
+                {
+                    end = AppendText(end, ") at address 0x");
+                    end = AppendUnsigned(end, reinterpret_cast<std::uintptr_t>(info->si_addr), 16);
+                }
+                else
+                {
+                    end = AppendText(end, ")");
+                }
+                *end++                 = '\n';
+                const auto instruction = FaultingInstructionPointer(context);
+                if (instruction != 0)
+                {
+                    end    = AppendText(end, "Stack:\n at 0x");
+                    end    = AppendUnsigned(end, instruction, 16);
+                    *end++ = '\n';
+                }
+                *end = '\0';
+
+                // The child execs before touching GTK, so the dialog does not inherit toolkit locks from the faulting
+                // process. Keep this path to fixed-buffer work and POSIX operations needed to show the report.
+                const auto length  = static_cast<std::size_t>(end - message);
+                const auto ignored = ::write(STDERR_FILENO, message, length);
+                (void) ignored;
+                char* const arguments[] = {const_cast<char*>("/proc/self/exe"), const_cast<char*>(DialogArgument),
+                                           message, nullptr};
+                const auto child        = ::fork();
+                if (child == 0)
+                {
+                    ::execve("/proc/self/exe", arguments, environ);
+                    ::_exit(EXIT_FAILURE);
+                }
+                if (child > 0)
+                {
+                    while (::waitpid(child, nullptr, 0) == -1 && errno == EINTR)
+                    {
+                    }
+                }
+            }
+
+            // The dialog is informational. Restore default fatal handling so debuggers and core dumps still work.
+            if (::raise(signalNumber) != 0)
+                ::_exit(128 + signalNumber);
+        }
     }  // namespace
 
     void detail::PresentExceptionReport(std::string_view message) noexcept
@@ -49,6 +188,20 @@ namespace OIV
     {
         if (argc != 3 || std::strcmp(argv[1], DialogArgument) != 0)
             return std::nullopt;
+#if defined(OIV_TEST_EXCEPTION_PROCESS)
+        if (const auto* marker = std::getenv("OIV_TEST_EXCEPTION_DIALOG_MARKER"))
+        {
+            const auto descriptor = ::open(marker, O_WRONLY | O_CREAT | O_APPEND, 0600);
+            if (descriptor >= 0)
+            {
+                constexpr char DialogPresented = 'x';
+                const auto ignored             = ::write(descriptor, &DialogPresented, sizeof(DialogPresented));
+                (void) ignored;
+                ::close(descriptor);
+            }
+            return EXIT_SUCCESS;
+        }
+#endif
         if (!gtk_init_check(nullptr, nullptr))
             return EXIT_FAILURE;  // The reporting parent has already written the diagnostic to stderr.
 
@@ -91,9 +244,20 @@ namespace OIV
     ExceptionRegistration::ExceptionRegistration() noexcept
         : fPreviousTerminate(std::set_terminate(detail::TerminateAfterException))
     {
+        struct sigaction action{};
+        action.sa_sigaction = ReportNativeSignal;
+        action.sa_flags     = SA_SIGINFO | SA_RESETHAND;
+        ::sigemptyset(&action.sa_mask);
+        for (std::size_t index = 0; index < std::size(NativeSignals); ++index)
+            fInstalledSignals[index] = ::sigaction(NativeSignals[index], &action, &fPreviousSignals[index]) == 0;
     }
     ExceptionRegistration::~ExceptionRegistration()
     {
+        for (std::size_t index = 0; index < std::size(NativeSignals); ++index)
+        {
+            if (fInstalledSignals[index])
+                ::sigaction(NativeSignals[index], &fPreviousSignals[index], nullptr);
+        }
         std::set_terminate(fPreviousTerminate);
     }
 }  // namespace OIV
