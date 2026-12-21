@@ -1,6 +1,7 @@
 #include <LLUtils/Logging/Logger.h>
 #include <LLUtils/StringUtility.h>
 #include <OIVAppCore/ImageResidencyCache.h>
+#include <Version.h>
 #include <ImageProcessing/FileImage.h>
 #include <ImageProcessing/Resampler.h>
 #include <ImageUtil/ImageUtil.h>
@@ -21,14 +22,50 @@ namespace
     constexpr uint32_t ThumbnailHeightRatio               = 3;
     constexpr uint32_t ThumbnailWidthRatio                = 4;
     constexpr std::string_view ThumbnailCacheMetadataName = "metadata.txt";
-    constexpr std::string_view ThumbnailCacheVersion      = "OIV-THUMBNAILS-2-WEBP-Q90";
+    constexpr std::string_view ThumbnailCacheVersion      = "OIV-THUMBNAILS-1-WEBP-Q90";
+
+    IMCodec::ImageSharedPtr SelectThumbnailImage(IMCodec::ImageSharedPtr image, uint32_t maxWidth)
+    {
+        if (!image || image->GetNumSubImages() == 0)
+            return image;
+
+        const auto suitable = [maxWidth](const IMCodec::ImageSharedPtr& candidate)
+        {
+            return candidate && candidate->GetWidth() >= maxWidth &&
+                   candidate->GetHeight() >= maxWidth * ThumbnailHeightRatio / ThumbnailWidthRatio;
+        };
+        auto selected = image->GetSubImage(0);
+        if (suitable(selected))
+            return selected;
+
+        const auto area = [](const IMCodec::ImageSharedPtr& candidate)
+        { return candidate ? uint64_t(candidate->GetWidth()) * candidate->GetHeight() : uint64_t{}; };
+        auto largest = selected;
+        for (uint32_t index = 1; index < image->GetNumSubImages(); ++index)
+        {
+            auto candidate = image->GetSubImage(static_cast<uint16_t>(index));
+            if (suitable(candidate))
+                return candidate;
+            if (area(candidate) > area(largest))
+                largest = std::move(candidate);
+        }
+        return largest;
+    }
 
     IMCodec::ImageSharedPtr MakeThumbnail(IMCodec::ImageSharedPtr image, uint32_t maxWidth = DefaultThumbnailMaxWidth)
     {
         if (!image)
             return {};
+        // Multi-image formats often store a tiny first preview before larger icon sizes or animation frames.
+        image = SelectThumbnailImage(std::move(image), maxWidth);
+        if (!image)
+            return {};
         image = IMUtil::ImageUtil::EncodeLinearImageForDisplay(IMUtil::ImageUtil::ApplyTransferFunction(image));
-        image = IMUtil::ImageUtil::ConvertImageWithNormalization(image, IMCodec::TexelFormat::I_B8_G8_R8_A8, false);
+        const bool floatRgb = image->GetTexelFormat() == IMCodec::TexelFormat::F_R32_G32_B32;
+        image = IMUtil::ImageUtil::ConvertImageWithNormalization(
+            image, floatRgb ? IMCodec::TexelFormat::I_R8_G8_B8_A8 : IMCodec::TexelFormat::I_B8_G8_R8_A8, false);
+        if (image && floatRgb)
+            image = IMUtil::ImageUtil::Convert(image, IMCodec::TexelFormat::I_B8_G8_R8_A8);
         if (!image)
             return {};
         const double scale = std::min(
@@ -129,11 +166,14 @@ namespace OIV
             std::filesystem::create_directories(fThumbnailCacheDirectory);
             const auto metadataPath = fThumbnailCacheDirectory / ThumbnailCacheMetadataName;
             std::string version;
+            std::string viewerVersion;
             uint32_t storedWidth{}, storedHeight{};
             {
                 std::ifstream metadata(metadataPath);
-                if (metadata >> version >> storedWidth >> storedHeight && version == ThumbnailCacheVersion &&
-                    storedWidth == width && storedHeight == height)
+                if (metadata >> version >> viewerVersion >> storedWidth >> storedHeight &&
+                    version == ThumbnailCacheVersion &&
+                    viewerVersion == OIV::FormatReleaseVersion(OIV::CurrentVersion) && storedWidth == width &&
+                    storedHeight == height)
                 {
                     fThumbnailCacheMetadataWidth  = width;
                     fThumbnailCacheMetadataHeight = height;
@@ -147,8 +187,13 @@ namespace OIV
                     std::filesystem::remove(it->path(), error);
             if (error)
                 return false;
-            const std::string contents = std::string(ThumbnailCacheVersion) + " " + std::to_string(width) + " " +
-                                         std::to_string(height) + "\n";
+            {
+                std::unique_lock cacheLock(fThumbnailCacheImagesMutex);
+                fCachedThumbnailPaths.clear();
+            }
+            const std::string contents = std::string(ThumbnailCacheVersion) + " " +
+                                         OIV::FormatReleaseVersion(OIV::CurrentVersion) + " " +
+                                         std::to_string(width) + " " + std::to_string(height) + "\n";
             WriteFileAtomically(metadataPath, std::as_bytes(std::span(contents.data(), contents.size())));
             fThumbnailCacheMetadataWidth  = width;
             fThumbnailCacheMetadataHeight = height;
@@ -158,6 +203,28 @@ namespace OIV
         {
             return false;
         }
+    }
+
+    std::optional<std::filesystem::path> ImageResidencyCacheProcessor::GetCachedThumbnailPath(
+        const LLUtils::native_string_type& sourcePath) const
+    {
+        if (!fThumbnailDiskCacheEnabled.load(std::memory_order_relaxed) || fThumbnailCacheDirectory.empty())
+            return {};
+
+        std::shared_lock lock(fThumbnailCacheImagesMutex);
+        const auto found = fCachedThumbnailPaths.find(sourcePath);
+        if (found == fCachedThumbnailPaths.end())
+            return {};
+        std::error_code error;
+        return std::filesystem::is_regular_file(found->second, error) && !error
+                   ? std::optional{found->second}
+                   : std::nullopt;
+    }
+
+    void ImageResidencyCacheProcessor::ForgetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath)
+    {
+        const std::unique_lock lock(fThumbnailCacheImagesMutex);
+        fCachedThumbnailPaths.erase(sourcePath);
     }
 
     bool ImageResidencyCacheProcessor::ProcessResidencyRequest(const ImageResidencyCacheKey& key,
@@ -181,7 +248,27 @@ namespace OIV
     {
         if (!fThumbnailCacheDirectoryPrefix.empty() &&
             NormalizePathForPrefixCheck(std::filesystem::path(filePath)).starts_with(fThumbnailCacheDirectoryPrefix))
-            return false;
+        {
+            // Cache files are already thumbnails. Decode them directly so opening the cache folder never recurses.
+            IMCodec::ItemMetaDataSharedPtr metadata;
+            constexpr auto preview = IMCodec::ImageLoadFlags::Preview | IMCodec::ImageLoadFlags::LoadOnlyFirstImage;
+            outValue               = DecodeFileImage(fImageLoader, filePath, metadata,
+                                                     IMCodec::PluginTraverseMode::AnyFileType |
+                                                         IMCodec::PluginTraverseMode::AnyPlugin,
+                                                     preview);
+            return outValue != nullptr;
+        }
+
+        ForgetCachedThumbnailPath(filePath);
+        const auto rememberCachePath = [this, &filePath](const std::filesystem::path& path)
+        {
+            std::error_code error;
+            if (std::filesystem::is_regular_file(path, error) && !error)
+            {
+                const std::unique_lock lock(fThumbnailCacheImagesMutex);
+                fCachedThumbnailPaths.insert_or_assign(filePath, path);
+            }
+        };
 
         // Resolve the content-addressed cache key before generation so requests for duplicate content share one result.
         std::optional<std::filesystem::path> cachePath;
@@ -205,7 +292,11 @@ namespace OIV
                     if (cached != fThumbnailCacheImages.end())
                         outValue = cached->second.lock();
                     if (outValue)
+                    {
+                        cacheLock.unlock();
+                        rememberCachePath(*cachePath);
                         return true;
+                    }
 
                     const auto inFlight = fThumbnailGenerations.find(key);
                     if (inFlight != fThumbnailGenerations.end())
@@ -228,6 +319,8 @@ namespace OIV
         if (generationFuture.valid() && !generationPromise)
         {
             outValue = generationFuture.get();
+            if (outValue && cachePath)
+                rememberCachePath(*cachePath);
             return outValue != nullptr;
         }
 
@@ -341,6 +434,8 @@ namespace OIV
                 fThumbnailGenerations.erase({*contentHash, maxWidth});
             }
         }
+        if (outValue && cachePath)
+            rememberCachePath(*cachePath);
         return outValue != nullptr;
     }
 
@@ -560,6 +655,8 @@ namespace OIV
     void ImageResidencyCache::removeResidency(const LLUtils::native_string_type& filePath,
                                               ImageResidencyCacheItemType itemType)
     {
+        if (itemType == ImageResidencyCacheItemType::Thumbnail && fDefaultProcessor)
+            fDefaultProcessor->ForgetCachedThumbnailPath(filePath);
         ClearResidency({filePath, itemType}, false);
     }
 
@@ -619,6 +716,12 @@ namespace OIV
             return ResidencyState::Pending;
 
         return fResidentCache.GetResidencyState(key);
+    }
+
+    std::optional<std::filesystem::path> ImageResidencyCache::getThumbnailCacheFilePath(
+        const LLUtils::native_string_type& sourcePath) const
+    {
+        return fDefaultProcessor ? fDefaultProcessor->GetCachedThumbnailPath(sourcePath) : std::nullopt;
     }
 
 }  // namespace OIV

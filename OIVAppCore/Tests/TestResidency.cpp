@@ -7,11 +7,14 @@
 #include <OIVAppCore/ImageState.h>
 #include <OIVAppCore/ImageResidencyCache.h>
 #include <OIVAppCore/Task.h>
+#include <Version.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -44,6 +47,22 @@ namespace
         imageItem->colorInfo.encoding         = IMCodec::ImageItem::ColorInfo::Encoding::SRGB;
         imageItem->colorInfo.transferFunction = IMCodec::ImageItem::ColorInfo::TransferFunction::SRGB;
         imageItem->colorInfo.alphaMode        = IMCodec::ImageItem::ColorInfo::AlphaMode::Opaque;
+        return std::make_shared<IMCodec::Image>(imageItem, IMCodec::ImageItemType::Unknown);
+    }
+
+    IMCodec::ImageSharedPtr CreateFloatRgbImage(uint32_t width, uint32_t height)
+    {
+        auto imageItem        = std::make_shared<IMCodec::ImageItem>();
+        imageItem->itemType   = IMCodec::ImageItemType::Image;
+        imageItem->descriptor = {.width                   = width,
+                                 .height                  = height,
+                                 .rowPitchInBytes         = width * 3 * static_cast<uint32_t>(sizeof(float)),
+                                 .texelFormatDecompressed = IMCodec::TexelFormat::F_R32_G32_B32,
+                                 .texelFormatStorage      = IMCodec::TexelFormat::F_R32_G32_B32};
+        imageItem->data.Allocate(size_t(width) * height * 3 * sizeof(float));
+        constexpr std::array<float, 3> pixel{0.2f, 0.4f, 0.8f};
+        for (size_t offset = 0; offset < imageItem->data.size(); offset += sizeof(pixel))
+            std::memcpy(imageItem->data.data() + offset, pixel.data(), sizeof(pixel));
         return std::make_shared<IMCodec::Image>(imageItem, IMCodec::ImageItemType::Unknown);
     }
 
@@ -542,6 +561,25 @@ TEST_CASE("Thumbnail residency scales an already resident full-size image", "[Re
     CHECK(processorPtr->GetCallCount() == 1);
 }
 
+TEST_CASE("Thumbnail residency converts float RGB images", "[Residency][Thumbnail]")
+{
+    auto expectedImage = CreateFloatRgbImage(256, 192);
+    auto processor     = std::make_unique<FakeResidencyProcessor>(expectedImage);
+    OIV::ImageResidencyCache residency(std::move(processor), 1);
+    const auto full =
+        residency.requestResidencyAsync(LLUTILS_TEXT("float-rgb.tif"), OIV::ImageResidencyCacheItemType::FullSize)
+            .get();
+    REQUIRE(full == expectedImage);
+
+    const auto thumbnail =
+        residency.requestResidencyAsync(LLUTILS_TEXT("float-rgb.tif"), OIV::ImageResidencyCacheItemType::Thumbnail)
+            .get();
+    REQUIRE(thumbnail);
+    CHECK(thumbnail->GetTexelFormat() == IMCodec::TexelFormat::I_B8_G8_R8_A8);
+    CHECK(thumbnail->GetWidth() == 128);
+    CHECK(thumbnail->GetHeight() == 96);
+}
+
 TEST_CASE("Cancelling pending thumbnail work preserves completed residency", "[Residency]")
 {
     auto image         = CreateTestImage(256, 192);
@@ -581,7 +619,7 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
 
     std::filesystem::create_directories(cacheDir);
     std::ofstream(cacheDir / "legacy.png", std::ios::binary).put('x');
-    std::ofstream(cacheDir / "metadata.txt") << "OIV-THUMBNAILS-1 128 96\n";
+    std::ofstream(cacheDir / "metadata.txt") << "OIV-THUMBNAILS-1-WEBP-Q90 0.17.0 128 96\n";
     const auto countExtension = [&](const std::filesystem::path& extension)
     {
         return std::count_if(std::filesystem::directory_iterator(cacheDir), std::filesystem::directory_iterator{},
@@ -643,7 +681,8 @@ TEST_CASE("Thumbnail disk cache uses source content hashes", "[Residency][Thumbn
     {
         std::ifstream metadata(cacheDir / "metadata.txt");
         std::string contents((std::istreambuf_iterator<char>(metadata)), std::istreambuf_iterator<char>());
-        CHECK(contents == "OIV-THUMBNAILS-2-WEBP-Q90 64 48\n");
+        CHECK(contents == "OIV-THUMBNAILS-1-WEBP-Q90 " + OIV::FormatReleaseVersion(OIV::CurrentVersion) +
+                               " 64 48\n");
     }
 
     {

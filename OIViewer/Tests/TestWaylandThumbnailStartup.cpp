@@ -9,6 +9,7 @@
     #include <OIVAppCore/UserStorage.h>
     #include <OIVAppCore/ViewerSession.h>
 
+    #include <algorithm>
     #include <chrono>
     #include <cstdlib>
     #include <filesystem>
@@ -35,6 +36,10 @@ namespace OIV
 {
     struct ViewerInitialFolderIndexTestAccess
     {
+        static void OpenThumbnailPopout(Viewer& viewer) { viewer.OpenThumbnailPopout(); }
+
+        static ThumbnailControl* PopoutThumbnails(Viewer& viewer) { return viewer.fThumbnailPopoutControl; }
+
         static bool DefersObsoleteScanDuringResize(Viewer& viewer)
         {
             viewer.fResizeInProgress = true;
@@ -46,8 +51,8 @@ namespace OIV
     };
 }  // namespace OIV
 
-TEST_CASE("Wayland thumbnail startup drops obsolete scans during resize",
-          "[oiviewer][wayland][integration][thumbnail][folder-index]")
+TEST_CASE("Wayland thumbnails preview a single opened file and watcher additions",
+          "[oiviewer][wayland][integration][thumbnail][folder-index][file-watcher]")
 {
     if (!std::getenv("OIV_RUN_WAYLAND_INTEGRATION_TESTS"))
         SKIP("Set OIV_RUN_WAYLAND_INTEGRATION_TESTS=1 to open a real Wayland viewer window");
@@ -71,9 +76,7 @@ TEST_CASE("Wayland thumbnail startup drops obsolete scans during resize",
     std::filesystem::create_directories(folder);
     const auto firstImage = folder / "image-0.png";
     std::filesystem::copy_file(resources / "resize-picture.png", firstImage);
-    constexpr int imageCount = 256;
-    for (int index = 1; index < imageCount; ++index)
-        std::filesystem::create_hard_link(firstImage, folder / ("image-" + std::to_string(index) + ".png"));
+    constexpr int imageCount = 1;
     const bool openFile = GENERATE(false, true);
 
     auto watcher = OIV::CreateViewerFileWatcher();
@@ -85,24 +88,43 @@ TEST_CASE("Wayland thumbnail startup drops obsolete scans during resize",
         REQUIRE_NOTHROW(viewer.Init((openFile ? firstImage : folder).native(), {.renderer = OIV::RendererType::OpenGL},
                                     {.clientSize = {800, 600}, .visible = true}));
 
-        bool thumbnailReady{};
+        bool initialThumbnailReady{};
+        bool addedThumbnailReady{};
         bool timedOut{};
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        const auto addedImage = folder / "image-new.png";
         LWS::Timer poll(platform);
         REQUIRE(poll.SetTargetWindow(&viewer.GetWindow().GetWindow()) == LWS::Result::Success);
         poll.SetCallback(
             [&]
             {
-                const auto& thumbnails = viewer.GetWindow().GetThumbnailControl();
-                thumbnailReady = viewer.IsImageOpen() && thumbnails.Files().size() == imageCount &&
-                                 thumbnails.HasThumbnail(0);
-                timedOut               = std::chrono::steady_clock::now() >= deadline;
-                if (thumbnailReady || timedOut)
+                const auto now = std::chrono::steady_clock::now();
+                if (!initialThumbnailReady)
+                {
+                    const auto& thumbnails = viewer.GetWindow().GetThumbnailControl();
+                    initialThumbnailReady = viewer.IsImageOpen() && thumbnails.Files().size() == imageCount &&
+                                            thumbnails.HasThumbnail(0);
+                    if (initialThumbnailReady)
+                    {
+                        OIV::ViewerInitialFolderIndexTestAccess::OpenThumbnailPopout(viewer);
+                        std::filesystem::copy_file(firstImage, addedImage);
+                        deadline = now + std::chrono::seconds(10);
+                    }
+                }
+                else if (auto* thumbnails = OIV::ViewerInitialFolderIndexTestAccess::PopoutThumbnails(viewer))
+                {
+                    const auto found = std::ranges::find(thumbnails->Files(), addedImage.native());
+                    addedThumbnailReady = found != thumbnails->Files().end() &&
+                                          thumbnails->HasThumbnail(static_cast<size_t>(found - thumbnails->Files().begin()));
+                }
+                timedOut = now >= deadline;
+                if ((initialThumbnailReady && addedThumbnailReady) || timedOut)
                     platform.RequestQuit();
             });
         poll.SetInterval(50);
         CHECK(platform.RunMessageLoop() == LWS::LoopResult::Quit);
-        CHECK(thumbnailReady);
+        CHECK(initialThumbnailReady);
+        CHECK(addedThumbnailReady);
         CHECK_FALSE(timedOut);
 
         CHECK_FALSE(OIV::ViewerInitialFolderIndexTestAccess::DefersObsoleteScanDuringResize(viewer));

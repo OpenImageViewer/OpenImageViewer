@@ -70,9 +70,11 @@ namespace OIV
       private:
 
         friend class ImageResidencyCache;
+        std::optional<std::filesystem::path> GetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath) const;
         bool ProcessThumbnailRequest(const LLUtils::native_string_type& filePath, ImageResidencyCacheValue sourceImage,
                                      ImageResidencyCacheValue& outValue);
         bool PrepareThumbnailCache(uint32_t width, uint32_t height);
+        void ForgetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath);
         void SetThumbnailDiskCacheEnabled(bool enabled);
         void SetThumbnailMaxWidth(uint32_t width);
 
@@ -85,6 +87,7 @@ namespace OIV
         mutable std::shared_mutex fThumbnailCacheImagesMutex;
         std::map<std::pair<uint64_t, uint32_t>, std::weak_ptr<IMCodec::Image>> fThumbnailCacheImages;
         std::map<std::pair<uint64_t, uint32_t>, std::shared_future<ImageResidencyCacheValue>> fThumbnailGenerations;
+        std::map<LLUtils::native_string_type, std::filesystem::path> fCachedThumbnailPaths;
         uint32_t fThumbnailCacheMetadataWidth{}, fThumbnailCacheMetadataHeight{};
     };
 
@@ -106,6 +109,8 @@ namespace OIV
         void removeResidency(const LLUtils::native_string_type& filePath, ImageResidencyCacheItemType itemType);
         ResidencyState getResidencyState(const LLUtils::native_string_type& filePath,
                                          ImageResidencyCacheItemType itemType) const;
+        std::optional<std::filesystem::path> getThumbnailCacheFilePath(
+            const LLUtils::native_string_type& sourcePath) const;
         ResidencyChangedEvent& GetResidencyChangedEvent() { return fResidencyChangedEvent; }
         void SetThumbnailDiskCacheEnabled(bool enabled);
         void SetThumbnailMaxWidth(uint32_t width);
