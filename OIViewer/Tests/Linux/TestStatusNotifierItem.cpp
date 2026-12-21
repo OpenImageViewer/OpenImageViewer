@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -98,12 +99,27 @@ namespace
 
 TEST_CASE("Linux build packages a valid launcher icon", "[linux][launcher]")
 {
-    CHECK(std::string(OIV::Linux::WaylandAppId) + ".desktop" == "org.openimageviewer.OIViewer.desktop");
-    std::ifstream icon(std::filesystem::path(OIV_TEST_RESOURCE_DIR) / "OIViewer.png", std::ios::binary);
+    const std::filesystem::path iconPath = std::filesystem::path(OIV_TEST_RESOURCE_DIR) / "OIViewer.png";
+    constexpr std::string_view expectedAppId =
+#if OIV_OFFICIAL_BUILD
+        "org.openimageviewer.OIViewer";
+#elif defined(_DEBUG)
+        "org.openimageviewer.OIViewer.Debug";
+#else
+        "org.openimageviewer.OIViewer.Release";
+#endif
+    CHECK(std::string_view(OIV::Linux::WaylandAppId) == expectedAppId);
+    std::ifstream icon(iconPath, std::ios::binary);
     REQUIRE(icon.good());
+    std::ifstream expected(OIV_TEST_EXPECTED_ICON_PATH, std::ios::binary);
+    REQUIRE(expected.good());
+    const std::vector<char> packagedBytes{std::istreambuf_iterator<char>(icon), {}};
+    const std::vector<char> expectedBytes{std::istreambuf_iterator<char>(expected), {}};
+    CHECK(packagedBytes == expectedBytes);
     std::array<unsigned char, 24> header{};
-    icon.read(reinterpret_cast<char*>(header.data()), header.size());
-    REQUIRE(icon.gcount() == static_cast<std::streamsize>(header.size()));
+    std::istringstream packagedStream(std::string(packagedBytes.begin(), packagedBytes.end()));
+    packagedStream.read(reinterpret_cast<char*>(header.data()), header.size());
+    REQUIRE(packagedStream.gcount() == static_cast<std::streamsize>(header.size()));
     CHECK(header[0] == 0x89);
     CHECK(header[1] == 'P');
     CHECK(header[2] == 'N');
@@ -171,7 +187,7 @@ TEST_CASE("StatusNotifierItem exports live view toggle state", "[linux][status-n
     REQUIRE(error == nullptr);
     GVariant* idVariant{};
     g_variant_get(idReply.get(), "(v)", &idVariant);
-    CHECK(std::string_view(g_variant_get_string(idVariant, nullptr)) == "org.openimageviewer.OIViewer");
+    CHECK(std::string_view(g_variant_get_string(idVariant, nullptr)) == OIV::Linux::StatusNotifierId);
     g_variant_unref(idVariant);
 
     auto call                     = [&](const char* method, GVariant* parameters, const GVariantType* replyType)

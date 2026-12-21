@@ -93,6 +93,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_include_directories(tests_status_notifier PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../SrcPlatform/Linux")
     target_compile_definitions(tests_status_notifier PRIVATE
         OIV_TEST_RESOURCE_DIR="$<TARGET_FILE_DIR:OIViewer>/Resources"
+        "OIV_TEST_EXPECTED_ICON_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../AppIcons/${OIV_APPLICATION_ICON_PNG}\""
     )
     target_link_libraries(tests_status_notifier PRIVATE Catch2::Catch2WithMain PkgConfig::GIOUnix oivviewer)
     add_test(NAME oiviewer.status_notifier COMMAND tests_status_notifier --reporter compact)
