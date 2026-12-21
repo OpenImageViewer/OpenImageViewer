@@ -153,6 +153,8 @@ if(WIN32)
 else()
     target_link_libraries(tests_exception_process PRIVATE PkgConfig::GTK3)
     target_compile_definitions(tests_exception_process PRIVATE OIV_TEST_EXCEPTION_PROCESS)
+    target_compile_options(tests_exception_process PRIVATE -g -O0 -fno-omit-frame-pointer)
+    target_link_options(tests_exception_process PRIVATE -rdynamic)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

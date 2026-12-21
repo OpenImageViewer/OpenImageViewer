@@ -125,6 +125,8 @@ TEST_CASE("Settings editor loads every bundled setting with matching defaults", 
         for (const auto& [key, value] : object.items())
         {
             const auto id = prefix.empty() ? key : prefix + "/" + key;
+            if (prefix.empty() && key == "metadata")
+                continue;  // File-level version metadata is not an editable setting.
             if (value.is_object())
                 self(self, value, id);
             else

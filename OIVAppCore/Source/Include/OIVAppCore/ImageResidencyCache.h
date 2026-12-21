@@ -21,6 +21,8 @@
 
 namespace OIV
 {
+    struct ImageResidencyCacheTestAccess;
+
     enum class ImageResidencyCacheItemType
     {
         None       = 0 << 0,
@@ -70,11 +72,16 @@ namespace OIV
       private:
 
         friend class ImageResidencyCache;
+        friend struct ImageResidencyCacheTestAccess;
         std::optional<std::filesystem::path> GetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath) const;
+        void RememberCachedThumbnailPath(const LLUtils::native_string_type& sourcePath,
+                                         const std::filesystem::path& cachePath, std::uint64_t pathEpoch);
         bool ProcessThumbnailRequest(const LLUtils::native_string_type& filePath, ImageResidencyCacheValue sourceImage,
-                                     ImageResidencyCacheValue& outValue);
+                                     ImageResidencyCacheValue& outValue,
+                                     std::optional<std::filesystem::path>* cachePathOut = nullptr,
+                                     std::uint64_t* cachePathEpochOut                   = nullptr);
         bool PrepareThumbnailCache(uint32_t width, uint32_t height);
-        void ForgetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath);
+        void ForgetCachedThumbnailPath(const LLUtils::native_string_type& sourcePath, bool invalidatePending = true);
         void SetThumbnailDiskCacheEnabled(bool enabled);
         void SetThumbnailMaxWidth(uint32_t width);
 
@@ -82,9 +89,10 @@ namespace OIV
         std::filesystem::path fThumbnailCacheDirectory;
         LLUtils::native_string_type fThumbnailCacheDirectoryPrefix;
         std::atomic_bool fThumbnailDiskCacheEnabled = true;
-        std::atomic_uint32_t fThumbnailMaxWidth = 128;
+        std::atomic_uint32_t fThumbnailMaxWidth     = 128;
         mutable std::shared_mutex fThumbnailCacheMetadataMutex;
         mutable std::shared_mutex fThumbnailCacheImagesMutex;
+        std::atomic_uint64_t fThumbnailCachePathEpoch{};
         std::map<std::pair<uint64_t, uint32_t>, std::weak_ptr<IMCodec::Image>> fThumbnailCacheImages;
         std::map<std::pair<uint64_t, uint32_t>, std::shared_future<ImageResidencyCacheValue>> fThumbnailGenerations;
         std::map<LLUtils::native_string_type, std::filesystem::path> fCachedThumbnailPaths;
@@ -116,6 +124,8 @@ namespace OIV
         void SetThumbnailMaxWidth(uint32_t width);
 
       private:
+
+        friend struct ImageResidencyCacheTestAccess;
 
         struct PendingTask
         {
