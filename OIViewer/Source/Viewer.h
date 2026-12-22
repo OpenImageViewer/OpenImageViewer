@@ -322,8 +322,12 @@ namespace OIV
         const LLUtils::native_string_type& GetOpenedFileName() const;
         bool IsOpenedImageIsAFile() const;
         void TransformImage(IMUtil::AxisAlignedRotation transform, IMUtil::AxisAlignedFlip flip);
+#ifdef OIVIEWER_PLATFORM_LINUX
+        void PasteFromClipBoard();
+#else
         ClipboardDataType PasteFromClipBoard();
-        void LoadClipboardText(const LLUtils::native_string_type& text);
+#endif
+        bool LoadClipboardText(const LLUtils::native_string_type& text);
         bool SetClipboardImage(IMCodec::ImageSharedPtr image);
         OperationResult CropVisibleImage();
         OperationResult CutSelectedArea();
@@ -378,6 +382,10 @@ namespace OIV
         [[nodiscard]] LLUtils::native_string_type GetApplicationModulePath() const { return fModulePath.native(); }
 
       private:  // member fields
+
+#ifdef OIVIEWER_PLATFORM_LINUX
+        uint64_t fClipboardPasteSequence{};
+#endif
 
         ViewerShell fShell;
         LWS::PlatformContext& fPlatform;

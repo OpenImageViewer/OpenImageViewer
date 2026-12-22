@@ -1,65 +1,17 @@
 #include "Viewer.h"
 
 #include <ImageUtil/ImageUtil.h>
+#include <LWS/TextClipboard.hpp>
+#include "ClipboardImage.h"
 
 #include <LLUtils/Exception.h>
 
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 
-#include <cstring>
 #include <limits>
 #include <string>
-
-namespace
-{
-    IMCodec::ImageSharedPtr CreateImageFromPixbuf(GdkPixbuf* pixbuf)
-    {
-        if (pixbuf == nullptr || gdk_pixbuf_get_colorspace(pixbuf) != GDK_COLORSPACE_RGB ||
-            gdk_pixbuf_get_bits_per_sample(pixbuf) != 8)
-        {
-            return nullptr;
-        }
-
-        const int width    = gdk_pixbuf_get_width(pixbuf);
-        const int height   = gdk_pixbuf_get_height(pixbuf);
-        const int channels = gdk_pixbuf_get_n_channels(pixbuf);
-        if (width <= 0 || height <= 0 || (channels != 3 && channels != 4))
-            return nullptr;
-
-        const int sourceRowStride = gdk_pixbuf_get_rowstride(pixbuf);
-        if (sourceRowStride <= 0)
-            return nullptr;
-
-        const size_t targetPitch = static_cast<size_t>(width) * static_cast<size_t>(channels);
-        const size_t sourcePitch = static_cast<size_t>(sourceRowStride);
-        if (targetPitch > std::numeric_limits<uint32_t>::max() || sourcePitch < targetPitch ||
-            static_cast<size_t>(height) > std::numeric_limits<size_t>::max() / targetPitch)
-        {
-            return nullptr;
-        }
-
-        using namespace IMCodec;
-        auto imageItem                           = std::make_shared<ImageItem>();
-        imageItem->itemType                      = ImageItemType::Image;
-        imageItem->descriptor.width              = static_cast<uint32_t>(width);
-        imageItem->descriptor.height             = static_cast<uint32_t>(height);
-        imageItem->descriptor.rowPitchInBytes    = static_cast<uint32_t>(targetPitch);
-        imageItem->descriptor.texelFormatStorage = channels == 4 ? TexelFormat::I_R8_G8_B8_A8 : TexelFormat::I_R8_G8_B8;
-        imageItem->descriptor.texelFormatDecompressed = imageItem->descriptor.texelFormatStorage;
-        imageItem->data.Allocate(static_cast<size_t>(height) * imageItem->descriptor.rowPitchInBytes);
-
-        const auto* sourcePixels = reinterpret_cast<const std::byte*>(gdk_pixbuf_get_pixels(pixbuf));
-        if (sourcePixels == nullptr)
-            return nullptr;
-        for (int row = 0; row < height; ++row)
-        {
-            std::memcpy(imageItem->data.data() + static_cast<size_t>(row) * targetPitch,
-                        sourcePixels + static_cast<size_t>(row) * sourcePitch, targetPitch);
-        }
-        return std::make_shared<Image>(imageItem, ImageItemType::Unknown);
-    }
-}  // namespace
+#include <vector>
 
 namespace OIV
 {
@@ -96,34 +48,53 @@ namespace OIV
         }
     }
 
-    ClipboardDataType Viewer::PasteFromClipBoard()
+    void Viewer::PasteFromClipBoard()
     {
-        if (gtk_init_check(nullptr, nullptr) == FALSE)
-            return ClipboardDataType::None;
-
-        GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-        if (GdkPixbuf* pixbuf = gtk_clipboard_wait_for_image(clipboard); pixbuf != nullptr)
-        {
-            auto image = CreateImageFromPixbuf(pixbuf);
-            g_object_unref(pixbuf);
-            if (image != nullptr)
+        const auto sequence = ++fClipboardPasteSequence;
+        const auto lifetime = fUiWeakLifetime;
+        LWS::RequestClipboardMimeData(
+            fWindow.GetWindow(), {"image/png", "image/jpeg", "image/webp", "image/bmp"},
+            [this, lifetime, sequence](LWS::ClipboardResult result, [[maybe_unused]] std::string mimeType,
+                                       std::vector<std::byte> data)
             {
-                LoadOivImage(ViewerImage{.pixels = std::move(image), .source = ImageSource::Clipboard});
-                return ClipboardDataType::Image;
-            }
-        }
+                if (lifetime.expired() || sequence != fClipboardPasteSequence)
+                    return;
+                if (result == LWS::ClipboardResult::Success && !data.empty())
+                {
+                    auto image = LinuxClipboard::DecodeImage(data);
+                    if (image != nullptr)
+                    {
+                        LoadOivImage(ViewerImage{.pixels = std::move(image), .source = ImageSource::Clipboard});
+                        SetUserMessage(LLUTILS_TEXT("Paste image from clipboard"));
+                        return;
+                    }
+                }
 
-        if (gchar* text = gtk_clipboard_wait_for_text(clipboard); text != nullptr)
-        {
-            const LLUtils::native_string_type nativeText(text);
-            g_free(text);
-            if (!nativeText.empty())
-            {
-                LoadClipboardText(nativeText);
-                return ClipboardDataType::Text;
-            }
-        }
-        return ClipboardDataType::None;
+                LWS::RequestClipboardMimeData(
+                    fWindow.GetWindow(), {"text/plain;charset=utf-8", "text/plain"},
+                    [this, lifetime, sequence](LWS::ClipboardResult textResult, std::string,
+                                               std::vector<std::byte> textData)
+                    {
+                        if (lifetime.expired())
+                            return;
+                        if (sequence != fClipboardPasteSequence)
+                            return;
+                        if (textResult == LWS::ClipboardResult::Success && !textData.empty())
+                        {
+                            const std::string text(reinterpret_cast<const char*>(textData.data()), textData.size());
+                            const LLUtils::native_string_type nativeText(text.c_str());
+                            if (!nativeText.empty())
+                            {
+                                if (LoadClipboardText(nativeText))
+                                {
+                                    SetUserMessage(LLUTILS_TEXT("Paste text from clipboard"));
+                                    return;
+                                }
+                            }
+                        }
+                        SetUserMessage(LLUTILS_TEXT("Nothing usable in clipboard"));
+                    });
+            });
     }
 
     bool Viewer::SetClipboardImage(IMCodec::ImageSharedPtr image)

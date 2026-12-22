@@ -1382,7 +1382,7 @@ namespace OIV
         return fSession.fBrowseSessionController != nullptr && fSession.fBrowseSessionController->JumpFiles(step);
     }
 
-    void Viewer::LoadClipboardText(const LLUtils::native_string_type& text)
+    bool Viewer::LoadClipboardText(const LLUtils::native_string_type& text)
     {
         // Rasterization is synchronous and GetBitmap returns its own image owner, so the helper needs no heap lifetime.
         TextRasterizer textImage(fFreeType.get());
@@ -1396,7 +1396,11 @@ namespace OIV
         textImage.SetUseMetaText(false);
         textImage.SetBackgroundColor(LLUtils::Color(255, 255, 255, 255));
         if (auto pixels = textImage.GetBitmap())
+        {
             LoadOivImage(ViewerImage{.pixels = std::move(pixels), .source = ImageSource::ClipboardText});
+            return true;
+        }
+        return false;
     }
 
     OperationResult Viewer::CopyVisibleToClipBoard()
