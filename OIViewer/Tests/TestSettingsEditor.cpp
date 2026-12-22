@@ -197,6 +197,26 @@ TEST_CASE("Settings editor accepts supported small values from existing profiles
     CHECK_FALSE(document.SetValue("animation/slowspeedpercent", 0.0));
 }
 
+TEST_CASE("Settings editor loads infinite panning as a boolean", "[oiviewer][settings]")
+{
+    Fixture fixture;
+    auto existing                                 = fixture.Read();
+    existing["system"]["windowsmouseinputsource"] = false;
+    fixture.Write(existing);
+
+    LWSSettings::SettingsDocument document;
+    REQUIRE(LWSSettings::SettingsStorage::LoadTemplateFile(document, std::filesystem::path(OIV_TEST_CONFIGURATION_DIR) /
+                                                                         "SettingsTemplate.json"));
+    OIV::SettingsProfile profile;
+    REQUIRE(profile.Load(document, fixture.path));
+    CHECK(document.WorkingValue("system/windowsmouseinputsource") == LWSSettings::Value{false});
+
+    REQUIRE(document.SetValue("system/windowsmouseinputsource", true));
+    REQUIRE(profile.Save(fixture.path, document.WorkingValues()));
+    CHECK(fixture.Read()["system"]["windowsmouseinputsource"] == true);
+
+}
+
 TEST_CASE("Settings profile rejects invalid values without replacing the document or file", "[oiviewer][settings]")
 {
     Fixture fixture;

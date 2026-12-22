@@ -5,7 +5,7 @@
   },
   "system": {
     "loglevel": "info",
-    "windowsmouseinputsource": "rawinput",
+    "windowsmouseinputsource": true,
     "reloadsettingsfileifchanged": true
   },
   "filesystem": {
