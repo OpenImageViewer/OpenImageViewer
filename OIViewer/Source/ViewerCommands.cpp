@@ -740,6 +740,9 @@ namespace OIV
     void Viewer::CMD_PasteFromClipboard([[maybe_unused]] const CommandManager::CommandRequest& request,
                                         CommandManager::CommandResult& result)
     {
+#ifdef OIVIEWER_PLATFORM_LINUX
+        PasteFromClipBoard();
+#else
         switch (PasteFromClipBoard())
         {
             case ClipboardDataType::None:
@@ -752,6 +755,7 @@ namespace OIV
                 result.resValue = LLUTILS_TEXT("Paste text from clipboard");
                 break;
         }
+#endif
     }
 
     void Viewer::CMD_ImageManipulation(const CommandManager::CommandRequest& request,
