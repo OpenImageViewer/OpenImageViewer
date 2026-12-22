@@ -48,37 +48,55 @@ namespace OIV
         }
     }
 
-    void Viewer::PasteFromClipBoard()
+    void Viewer::PasteFromClipBoard(ClipboardPasteCompletion completion)
     {
         const auto sequence = ++fClipboardPasteSequence;
         const auto lifetime = fUiWeakLifetime;
+        const auto finish = [this, lifetime, sequence, completion = std::move(completion)](
+                                ClipboardPasteResult result) mutable
+        {
+            if (lifetime.expired())
+                return;
+            if (sequence != fClipboardPasteSequence)
+                result = ClipboardPasteResult::Cancelled;
+            if (completion)
+                completion(result);
+        };
         LWS::RequestClipboardMimeData(
             fWindow.GetWindow(), {"image/png", "image/jpeg", "image/webp", "image/bmp"},
-            [this, lifetime, sequence](LWS::ClipboardResult result, [[maybe_unused]] std::string mimeType,
-                                       std::vector<std::byte> data)
+            [this, lifetime, sequence, finish](LWS::ClipboardResult result, [[maybe_unused]] std::string mimeType,
+                                               std::vector<std::byte> data) mutable
             {
-                if (lifetime.expired() || sequence != fClipboardPasteSequence)
+                if (lifetime.expired())
                     return;
+                if (sequence != fClipboardPasteSequence)
+                {
+                    finish(ClipboardPasteResult::Cancelled);
+                    return;
+                }
                 if (result == LWS::ClipboardResult::Success && !data.empty())
                 {
                     auto image = LinuxClipboard::DecodeImage(data);
                     if (image != nullptr)
                     {
                         LoadOivImage(ViewerImage{.pixels = std::move(image), .source = ImageSource::Clipboard});
-                        SetUserMessage(LLUTILS_TEXT("Paste image from clipboard"));
+                        finish(ClipboardPasteResult::Image);
                         return;
                     }
                 }
 
                 LWS::RequestClipboardMimeData(
                     fWindow.GetWindow(), {"text/plain;charset=utf-8", "text/plain"},
-                    [this, lifetime, sequence](LWS::ClipboardResult textResult, std::string,
-                                               std::vector<std::byte> textData)
+                    [this, lifetime, sequence, finish](LWS::ClipboardResult textResult, std::string,
+                                                       std::vector<std::byte> textData) mutable
                     {
                         if (lifetime.expired())
                             return;
                         if (sequence != fClipboardPasteSequence)
+                        {
+                            finish(ClipboardPasteResult::Cancelled);
                             return;
+                        }
                         if (textResult == LWS::ClipboardResult::Success && !textData.empty())
                         {
                             const std::string text(reinterpret_cast<const char*>(textData.data()), textData.size());
@@ -87,12 +105,12 @@ namespace OIV
                             {
                                 if (LoadClipboardText(nativeText))
                                 {
-                                    SetUserMessage(LLUTILS_TEXT("Paste text from clipboard"));
+                                    finish(ClipboardPasteResult::Text);
                                     return;
                                 }
                             }
                         }
-                        SetUserMessage(LLUTILS_TEXT("Nothing usable in clipboard"));
+                        finish(ClipboardPasteResult::NothingUsable);
                     });
             });
     }

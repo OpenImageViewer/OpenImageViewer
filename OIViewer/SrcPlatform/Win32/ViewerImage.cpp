@@ -47,9 +47,9 @@ namespace OIV
             fRequestedFileForRemoval.clear();
     }
 
-    ClipboardDataType Viewer::PasteFromClipBoard()
+    void Viewer::PasteFromClipBoard(ClipboardPasteCompletion completion)
     {
-        ClipboardDataType clipboardType  = ClipboardDataType::None;
+        ClipboardPasteResult result = ClipboardPasteResult::NothingUsable;
         const auto& [formatType, buffer] = fClipboardHelper.GetClipboardData();
         if (formatType == CF_DIB || formatType == CF_DIBV5)
         {
@@ -84,7 +84,7 @@ namespace OIV
             image = IMUtil::ImageUtil::Transform({IMUtil::AxisAlignedRotation::None, IMUtil::AxisAlignedFlip::Vertical},
                                                  image);
             LoadOivImage(ViewerImage{.pixels = image, .source = ImageSource::Clipboard});
-            clipboardType = ClipboardDataType::Image;
+            result = ClipboardPasteResult::Image;
         }
         // Windows synthesizes CF_UNICODETEXT from CF_TEXT/CF_OEMTEXT, so legacy text is supported here.
         // https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#synthesized-clipboard-formats
@@ -97,11 +97,14 @@ namespace OIV
             const auto terminator = text.find(L'\0');
             if (terminator != std::wstring_view::npos && terminator != 0)
             {
-                LoadClipboardText(LLUtils::native_string_type(text.substr(0, terminator)));
-                clipboardType = ClipboardDataType::Text;
+                if (LoadClipboardText(LLUtils::native_string_type(text.substr(0, terminator))))
+                {
+                    result = ClipboardPasteResult::Text;
+                }
             }
         }
-        return clipboardType;
+        if (completion)
+            completion(result);
     }
 
     bool Viewer::SetClipboardImage(IMCodec::ImageSharedPtr image)
