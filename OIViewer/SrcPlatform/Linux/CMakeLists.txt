@@ -10,6 +10,8 @@ pkg_check_modules(GIOUnix REQUIRED IMPORTED_TARGET gio-unix-2.0)
 target_link_libraries(${TargetName} PUBLIC PkgConfig::GTK3 PkgConfig::GIOUnix)
 
 target_sources(${TargetName} PRIVATE
+    ClipboardImage.cpp
+    ClipboardImage.h
     ClipboardSetup.cpp
     ExceptionHandler.cpp
     ExceptionHandler.h
