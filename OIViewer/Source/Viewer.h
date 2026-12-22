@@ -386,6 +386,7 @@ namespace OIV
         // Input acceleration and idle refinement are reset when a new surface attaches.
         bool fIsResamplingEnabled                      = false;
         static constexpr double ZoomAmountPerWheelStep = 0.2;
+        double fWheelZoomSensitivity                   = 1.0;
         AdaptiveMotion fAdaptiveZoom{ZoomAmountPerWheelStep, 0.6, 1.0};
         AdaptiveMotion fAdaptivePanLeftRight = AdaptiveMotion(1.6, 1.0, 5.2);
         AdaptiveMotion fAdaptivePanUpDown    = AdaptiveMotion(1.6, 1.0, 5.2);
