@@ -115,7 +115,6 @@ namespace OIV
         };
 
         [[nodiscard]] Decision ActivateRocker(int fileStep);
-        [[nodiscard]] bool AccumulateDragDelta(LWS::Point delta);
         [[nodiscard]] bool IsDown(LWS::MouseButton button) const;
 
         ButtonState fButtons{};

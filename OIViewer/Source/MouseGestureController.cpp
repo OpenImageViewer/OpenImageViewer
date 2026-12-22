@@ -124,15 +124,19 @@ namespace OIV
         {
             decision.action = Action::Pan;
             decision.delta  = delta;
-            if (AccumulateDragDelta(delta))
-                decision.contextMenuTimer = TimerChange::Stop;
+            decision.contextMenuTimer = TimerChange::Stop;
         }
-        else if (fGesture == Gesture::PendingWindowDrag && leftDown && AccumulateDragDelta(delta))
+        else if (fGesture == Gesture::PendingWindowDrag && leftDown)
         {
-            decision.action              = Action::BeginWindowDrag;
-            decision.windowDragOperation = fWindowDragOperation;
-            decision.resetMultiClick     = true;
-            fGesture                     = Gesture::None;
+            // Keep click jitter below the threshold from turning a press into a window drag.
+            fDragDelta += static_cast<LLUtils::Point<int64_t>>(delta);
+            if (fDragDelta.x * fDragDelta.x + fDragDelta.y * fDragDelta.y > DragThresholdSquared)
+            {
+                decision.action              = Action::BeginWindowDrag;
+                decision.windowDragOperation = fWindowDragOperation;
+                decision.resetMultiClick     = true;
+                fGesture                     = Gesture::None;
+            }
         }
         return decision;
     }
@@ -206,14 +210,6 @@ namespace OIV
         fGesture   = Gesture::Rocker;
         fDragDelta = {};
         return decision;
-    }
-
-    bool MouseGestureController::AccumulateDragDelta(LWS::Point delta)
-    {
-        // Native window drag remains pending through normal click jitter, preserving multi-click recognition until
-        // movement makes the user's drag intent unambiguous.
-        fDragDelta += static_cast<LLUtils::Point<int64_t>>(delta);
-        return fDragDelta.x * fDragDelta.x + fDragDelta.y * fDragDelta.y > DragThresholdSquared;
     }
 
     bool MouseGestureController::HasPressedButtons() const

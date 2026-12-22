@@ -100,7 +100,7 @@ TEST_CASE("Rocker cancels an active selection before navigating", "[input][mouse
     REQUIRE(rocker.resetMultiClick);
 }
 
-TEST_CASE("Pan cancels its context menu only after intentional movement", "[input][mouse]")
+TEST_CASE("Any pan movement cancels its pending context menu", "[input][mouse]")
 {
     Controller controller;
     const auto beginPan = SetButton(controller, LWS::MouseButton::Right, true);
@@ -109,14 +109,9 @@ TEST_CASE("Pan cancels its context menu only after intentional movement", "[inpu
     REQUIRE(beginPan.contextMenuTimer == Controller::TimerChange::Start);
     REQUIRE(beginPan.stopAutoScroll);
 
-    const auto thresholdEdge = controller.Move({3, 4}, false);
-    REQUIRE(thresholdEdge.action == Controller::Action::Pan);
-    REQUIRE(thresholdEdge.contextMenuTimer == Controller::TimerChange::None);
-
-    const auto beyondThreshold = controller.Move({1, 0}, false);
-    REQUIRE(beyondThreshold.action == Controller::Action::Pan);
-    REQUIRE((beyondThreshold.delta == LWS::Point{1, 0}));
-    REQUIRE(beyondThreshold.contextMenuTimer == Controller::TimerChange::Stop);
+    const auto firstMovement = controller.Move({1, 0}, false);
+    REQUIRE(firstMovement.action == Controller::Action::Pan);
+    REQUIRE(firstMovement.contextMenuTimer == Controller::TimerChange::Stop);
 
     const auto endPan = SetButton(controller, LWS::MouseButton::Right, false);
     REQUIRE(endPan.action == Controller::Action::None);
