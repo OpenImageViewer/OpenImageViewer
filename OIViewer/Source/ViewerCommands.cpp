@@ -738,24 +738,26 @@ namespace OIV
     }
 
     void Viewer::CMD_PasteFromClipboard([[maybe_unused]] const CommandManager::CommandRequest& request,
-                                        CommandManager::CommandResult& result)
+                                        [[maybe_unused]] CommandManager::CommandResult& result)
     {
-#ifdef OIVIEWER_PLATFORM_LINUX
-        PasteFromClipBoard();
-#else
-        switch (PasteFromClipBoard())
-        {
-            case ClipboardDataType::None:
-                result.resValue = LLUTILS_TEXT("Nothing usable in clipboard");
-                break;
-            case ClipboardDataType::Image:
-                result.resValue = LLUTILS_TEXT("Paste image from clipboard");
-                break;
-            case ClipboardDataType::Text:
-                result.resValue = LLUTILS_TEXT("Paste text from clipboard");
-                break;
-        }
-#endif
+        PasteFromClipBoard(
+            [this](ClipboardPasteResult pasteResult)
+            {
+                switch (pasteResult)
+                {
+                    case ClipboardPasteResult::Image:
+                        SetUserMessage(LLUTILS_TEXT("Paste image from clipboard"));
+                        break;
+                    case ClipboardPasteResult::Text:
+                        SetUserMessage(LLUTILS_TEXT("Paste text from clipboard"));
+                        break;
+                    case ClipboardPasteResult::NothingUsable:
+                        SetUserMessage(LLUTILS_TEXT("Nothing usable in clipboard"));
+                        break;
+                    case ClipboardPasteResult::Cancelled:
+                        break;
+                }
+            });
     }
 
     void Viewer::CMD_ImageManipulation(const CommandManager::CommandRequest& request,

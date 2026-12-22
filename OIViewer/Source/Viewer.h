@@ -82,12 +82,14 @@ namespace OIV
 #ifdef LWS_HAS_WAYLAND_BACKEND
     struct ViewerInitialFolderIndexTestAccess;
 #endif
-    enum class ClipboardDataType
+    enum class ClipboardPasteResult
     {
-        None,
+        NothingUsable,
         Image,
-        Text
+        Text,
+        Cancelled
     };
+    using ClipboardPasteCompletion = std::function<void(ClipboardPasteResult)>;
 
     enum class UserMessageGroups
     {
@@ -322,11 +324,7 @@ namespace OIV
         const LLUtils::native_string_type& GetOpenedFileName() const;
         bool IsOpenedImageIsAFile() const;
         void TransformImage(IMUtil::AxisAlignedRotation transform, IMUtil::AxisAlignedFlip flip);
-#ifdef OIVIEWER_PLATFORM_LINUX
-        void PasteFromClipBoard();
-#else
-        ClipboardDataType PasteFromClipBoard();
-#endif
+        void PasteFromClipBoard(ClipboardPasteCompletion completion);
         bool LoadClipboardText(const LLUtils::native_string_type& text);
         bool SetClipboardImage(IMCodec::ImageSharedPtr image);
         OperationResult CropVisibleImage();
