@@ -869,6 +869,21 @@ TEST_CASE("AppSettingsPolicy maps setting changes to typed actions", "[AppCore]"
     action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/quickbrowsedelay"), LLUTILS_TEXT("75"));
     REQUIRE(action.type == ActionType::QuickBrowseDelay);
     REQUIRE(action.integralValue == 75);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("input/wheelzoomsensitivity"), LLUTILS_TEXT("75"));
+    REQUIRE(action.type == ActionType::MouseWheelZoomSensitivity);
+    CHECK(action.floatValue == Catch::Approx(0.75));
+    CHECK(OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("input/wheelzoomsensitivity"), LLUTILS_TEXT("401")).type ==
+          ActionType::None);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("system/windowsmouseinputsource"), LLUTILS_TEXT("true"));
+    REQUIRE(action.type == ActionType::InfinitePanning);
+    CHECK(action.boolValue);
+    action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("system/windowsmouseinputsource"), LLUTILS_TEXT("false"));
+    REQUIRE(action.type == ActionType::InfinitePanning);
+    CHECK_FALSE(action.boolValue);
+    CHECK(OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("system/windowsmouseinputsource"),
+                                               LLUTILS_TEXT("rawinput")).type == ActionType::None);
+    CHECK(OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("system/windowsmouseinputsource"),
+                                               LLUTILS_TEXT("lws")).type == ActionType::None);
     action = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("viewsettings/thumbnailpadding"), LLUTILS_TEXT("8"));
     REQUIRE(action.type == ActionType::ThumbnailPadding);
     CHECK(action.integralValue == 8);

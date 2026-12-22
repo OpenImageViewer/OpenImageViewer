@@ -24,22 +24,35 @@
           ]
         },
         {
-          "type": "combo",
-          "id": "system/windowsmouseinputsource",
-          "label": "Mouse input source (Windows only)",
-          "description": "On Windows, choose Raw Input or LWS window events. Linux always uses LWS window events. Changes take effect after restarting OIViewer.",
-          "default": "rawinput",
-          "options": [
-            { "label": "Raw Input", "value": "rawinput" },
-            { "label": "LWS window events", "value": "lws" }
-          ]
-        },
-        {
           "type": "checkbox",
           "id": "system/reloadsettingsfileifchanged",
           "label": "Reload settings file when changed",
           "description": "Automatically reload the active settings file when it changes on disk. When disabled, external changes take effect on the next launch. Changes made in this editor still apply immediately.",
           "default": true
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "id": "input",
+      "label": "Input",
+      "children": [
+        {
+          "type": "checkbox",
+          "id": "system/windowsmouseinputsource",
+          "label": "Infinite panning",
+          "description": "On Windows, enabling this uses Raw Input so panning can continue when the cursor reaches a screen edge. On Wayland, enabling this locks the pointer during right-button panning and uses relative motion, keeping the cursor in place while panning past screen edges. Disabling it uses regular pointer motion, which can stop at a screen edge. Wayland changes apply to the next drag; Windows changes require restarting OIViewer.",
+          "default": true
+        },
+        {
+          "type": "number",
+          "id": "input/wheelzoomsensitivity",
+          "label": "Wheel zoom sensitivity (%)",
+          "description": "Scales image zoom from mouse wheel input equally for Windows raw input, LWS events, and Wayland.",
+          "default": 100,
+          "step": 5,
+          "min": 10,
+          "max": 400
         }
       ]
     },

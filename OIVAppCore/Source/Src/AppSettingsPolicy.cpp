@@ -104,13 +104,11 @@ namespace OIV
             return {ActionType::MaxZoom, ParseFloat(value)};
         if (key == LLUTILS_TEXT("system/windowsmouseinputsource"))
         {
-            Action action;
-            if (value == LLUTILS_TEXT("rawinput") || value == LLUTILS_TEXT("lws"))
-            {
-                action.type = ActionType::WindowsMouseInputSource;
-                action.boolValue = value == LLUTILS_TEXT("rawinput");
-            }
-            return action;
+            if (value == LLUTILS_TEXT("true"))
+                return {ActionType::InfinitePanning, 0.0, 0, true};
+            if (value == LLUTILS_TEXT("false"))
+                return {ActionType::InfinitePanning, 0.0, 0, false};
+            return {};
         }
         if (key == LLUTILS_TEXT("system/loglevel"))
         {
@@ -143,6 +141,12 @@ namespace OIV
             return {ActionType::SlideshowInterval, 0.0, ParseIntegral(value)};
         if (key == LLUTILS_TEXT("viewsettings/quickbrowsedelay"))
             return {ActionType::QuickBrowseDelay, 0.0, ParseIntegral(value)};
+        if (key == LLUTILS_TEXT("input/wheelzoomsensitivity"))
+        {
+            if (const auto percent = ParseFiniteFloat(value); percent && *percent >= 10.0 && *percent <= 400.0)
+                return {ActionType::MouseWheelZoomSensitivity, *percent / 100.0};
+            return {};
+        }
         if (key == LLUTILS_TEXT("viewsettings/thumbnailpadding"))
         {
             const auto count = ParseIntegral(value);
