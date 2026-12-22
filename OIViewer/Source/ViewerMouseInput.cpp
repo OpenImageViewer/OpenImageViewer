@@ -51,17 +51,20 @@ namespace OIV
             fOwner.fContextMenuTimer.SetInterval(0);
         if (decision.navigationTimer == MouseGestureController::TimerChange::Stop)
             fOwner.fTimerNavigation.SetInterval(0);
-        if (decision.pointerLock == MouseGestureController::PointerLockChange::Unlock)
-            std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(false);
         if (decision.resetMultiClick)
             fMultiClick.Reset();
         if (decision.stopAutoScroll)
             StopAutoScroll();
         if (decision.cancelSelection)
             fOwner.CancelSelection();
-        if (decision.pointerLock == MouseGestureController::PointerLockChange::Lock)
-            // Relative motion lets panning continue indefinitely past the desktop edges.
-            std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(true);
+        if (fOwner.fPlatform.GetBackendId() == LWS::BackendId::Wayland)
+        {
+            // Wayland needs relative pointer motion to keep panning past the screen edge.
+            if (fOwner.fInfinitePanning && decision.pointerLock == MouseGestureController::PointerLockChange::Lock)
+                std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(true);
+            else if (decision.pointerLock == MouseGestureController::PointerLockChange::Unlock)
+                std::ignore = fOwner.fWindow.GetCanvasWindow().SetPointerLocked(false);
+        }
         if (decision.contextMenuTimer == MouseGestureController::TimerChange::Start)
             fOwner.fContextMenuTimer.SetInterval(ContextMenuDelayMs);
         if (decision.navigationTimer == MouseGestureController::TimerChange::Start)

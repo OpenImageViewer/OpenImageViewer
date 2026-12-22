@@ -538,10 +538,8 @@ namespace OIV
                 if (fThumbnailPopoutControl)
                     fThumbnailPopoutControl->SetViewportPadding(fThumbnailPadding);
                 break;
-            case AppSettingsPolicy::ActionType::WindowsMouseInputSource:
-#ifdef LWS_HAS_WIN32_BACKEND
-                fUseRawMouseInput = action.boolValue;
-#endif
+            case AppSettingsPolicy::ActionType::InfinitePanning:
+                fInfinitePanning = action.boolValue;
                 break;
             case AppSettingsPolicy::ActionType::ThumbnailCache:
                 if (fSession.fImageResidencyCache)

@@ -443,8 +443,8 @@ namespace OIV
             void operator()(RawInputState* state) const noexcept;
         };
         std::unique_ptr<RawInputState, RawInputStateDeleter> fRawInputState;
+        bool fInfinitePanning = true;
 #ifdef LWS_HAS_WIN32_BACKEND
-        bool fUseRawMouseInput = true;
         bool fRawMouseInputActive{};
 #endif
 

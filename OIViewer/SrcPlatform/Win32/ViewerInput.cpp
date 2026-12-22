@@ -52,7 +52,7 @@ namespace OIV
     {
         using namespace LInput;
         // The selected input path is fixed for this session; setting edits apply after restart.
-        fRawMouseInputActive = fUseRawMouseInput;
+        fRawMouseInputActive = fInfinitePanning;
         auto connection = LWS::Win32::Listen(fWindow.GetWindow(),
                                              [this](const LWS::Win32::PlatformEvent& event)
                                              {
