@@ -532,6 +532,9 @@ namespace OIV
             case AppSettingsPolicy::ActionType::QuickBrowseDelay:
                 fQuickBrowseDelay = static_cast<uint16_t>(action.integralValue);
                 break;
+            case AppSettingsPolicy::ActionType::MouseWheelZoomSensitivity:
+                fWheelZoomSensitivity = action.floatValue;
+                break;
             case AppSettingsPolicy::ActionType::ThumbnailPadding:
                 fThumbnailPadding = static_cast<size_t>(action.integralValue);
                 fWindow.GetThumbnailControl().SetViewportPadding(fThumbnailPadding);
