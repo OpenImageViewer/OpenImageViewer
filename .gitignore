@@ -385,5 +385,11 @@ MigrationBackup/
 #Exteranls
 /CMakeSettings.json
 out/
-build/
-/publish-wsl
+build*/
+publish*/
+
+# Musl build notes (local)
+MUSL_BUILD.md
+
+# Void musl docker image (kept locally, not tracked)
+Dockerfile.void

@@ -22,3 +22,6 @@ jobs:
 
   build-linux:
     uses: ./.github/workflows/build-linux.yaml
+
+  build-musl:
+    uses: ./.github/workflows/build-musl.yaml

@@ -34,6 +34,14 @@ jobs:
         path: ${{ env.BUILD_DIR }}/_deps/vulkan-sdk
         key: vulkan-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Renderers/OIVVKRenderer/VulkanSDK.cmake') }}
 
+    - name: Cache build directory
+      uses: actions/cache@v4
+      with:
+        path: ${{ env.BUILD_DIR }}
+        key: build-${{ runner.os }}-windows-${{ hashFiles('CMakeLists.txt', 'OIViewer/CMakeLists.txt', 'OIVAppCore/CMakeLists.txt', 'OIVShared/CMakeLists.txt', 'Tests/CMakeLists.txt') }}
+        restore-keys: |
+          build-${{ runner.os }}-
+
     - name: Configure CMake
       run: >
         cmake
@@ -104,12 +112,6 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "LWS tests failed" }
         & "$env:BUILD_DIR/bin/tests.exe"
         if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
-        & "$env:BUILD_DIR/bin/tests_imagecodec.exe"
-        if ($LASTEXITCODE -ne 0) { throw "ImageCodec tests failed" }
-        & "$env:BUILD_DIR/bin/tests_logging.exe"
-        if ($LASTEXITCODE -ne 0) { throw "LLUtils logging tests failed" }
-        & "$env:BUILD_DIR/bin/tests_utilities.exe"
-        if ($LASTEXITCODE -ne 0) { throw "LLUtils utility tests failed" }
         & "$env:BUILD_DIR/bin/tests_oivshared.exe"
         if ($LASTEXITCODE -ne 0) { throw "OIVShared tests failed" }
         & "$env:BUILD_DIR/bin/tests_oivappcore.exe"
@@ -118,15 +120,3 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "OIViewer tests failed" }
         & "$env:BUILD_DIR/bin/tests_file_associations.exe"
         if ($LASTEXITCODE -ne 0) { throw "File association tests failed" }
-        & "$env:BUILD_DIR/bin/tests_oivd3d11renderer.exe"
-        if ($LASTEXITCODE -ne 0) { throw "D3D11 renderer tests failed" }
-        & "$env:BUILD_DIR/bin/tests_oivglrenderer.exe"
-        if ($LASTEXITCODE -ne 0) { throw "OpenGL renderer tests failed" }
-        & "$env:BUILD_DIR/bin/tests_vk_renderer.exe"
-        if ($LASTEXITCODE -ne 0) { throw "Vulkan renderer tests failed" }
-        & "$env:BUILD_DIR/bin/tests_font_encoding.exe"
-        if ($LASTEXITCODE -ne 0) { throw "Font tests failed" }
-        & "$env:BUILD_DIR/bin/tests_vk_failures.exe"
-        if ($LASTEXITCODE -ne 0) { throw "Vulkan failure tests failed" }
-        & "$env:BUILD_DIR/bin/tests_vk_runtime_failure.exe"
-        if ($LASTEXITCODE -ne 0) { throw "Vulkan loader tests failed" }

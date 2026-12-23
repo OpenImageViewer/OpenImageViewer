@@ -48,6 +48,8 @@ jobs:
             runner: windows-2025-vs2026
           - platform: Linux
             runner: ubuntu-24.04
+          - platform: Musl
+            runner: ubuntu-24.04
     concurrency:
       group: package-releases-${{ matrix.platform }}-${{ inputs.official_release && (github.event.workflow_run.head_sha || github.sha) || 'snapshot' }}
       cancel-in-progress: ${{ ! inputs.official_release }}
@@ -154,6 +156,7 @@ jobs:
           "OIV_WINDOWS_CLANG_CL=$clangCl" >> $env:GITHUB_ENV
 
       - name: Build release binaries
+        if: matrix.platform != 'Musl'
         shell: pwsh
         run: |
           $compiler = if ($IsWindows) { @{ CPPCompilerPath = $env:OIV_WINDOWS_CLANG_CL } } else { @{} }
@@ -172,9 +175,40 @@ jobs:
             cp --dereference "$source_path" "publish/bin/$library"
           done
 
+      - name: Split Linux debug symbols
+        if: matrix.platform == 'Linux'
+        run: |
+          set -euo pipefail
+          cd publish/bin
+          mkdir -p .debug
+          for binary in OIViewer *.so*; do
+            [[ -f "$binary" && ! -L "$binary" ]] || continue
+            if ! llvm-readelf-22 --sections "$binary" | grep '\.debug_info' >/dev/null; then
+              continue
+            fi
+            debug_file=".debug/$binary.debug"
+            llvm-objcopy-22 --only-keep-debug "$binary" "$debug_file"
+            llvm-strip-22 --strip-debug "$binary"
+            llvm-objcopy-22 --add-gnu-debuglink="$debug_file" "$binary"
+          done
+
       - name: Package release
+        if: matrix.platform != 'Musl'
         shell: pwsh
         run: ./scripts/publish.ps1 -OfficialBuild $true -OfficialRelease ([bool]::Parse($env:OFFICIAL_RELEASE)) -EnableConfigure $false -EnableBuild $false
+
+      - name: Mark glibc runtime and symbols packages
+        if: matrix.platform == 'Linux'
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-linux-[^-]+-[^-.]+\.7z$' })
+          if ($archives.Count -ne 1) { throw "Expected exactly one Linux runtime archive, found $($archives.Count)" }
+          $name = $archives[0].Name -replace '(-linux-[^-]+-)', '$1glibc-'
+          Rename-Item -LiteralPath $archives[0].FullName -NewName $name
+          $symbols = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-linux-[^-]+-[^-.]+-Symbols\.7z$' })
+          if ($symbols.Count -ne 1) { throw "Expected exactly one Linux symbols archive, found $($symbols.Count)" }
+          $symbolsName = $symbols[0].Name -replace '(-linux-[^-]+-)', '$1glibc-'
+          Rename-Item -LiteralPath $symbols[0].FullName -NewName $symbolsName
 
       # The frontend replaces the executable target, so give WLX its own CMake cache and output directory.
       # Linux retains its standalone package until a GTK/Qt lister frontend exists.
@@ -196,6 +230,64 @@ jobs:
           if ($runtime.Count -ne 1) { throw "Expected exactly one Windows runtime archive for WLX naming" }
           # Reuse the runtime basename to keep release version, source hash and platform naming identical.
           Copy-Item -LiteralPath "publish-wlx/OIViewer-wlx-x64.zip" -Destination (Join-Path $runtime[0].DirectoryName "$($runtime[0].BaseName)-WLX.zip")
+          $symbols = @(Get-ChildItem -LiteralPath "publish-wlx/bin" -Recurse -File -Filter "*.pdb")
+          if ($symbols.Count -eq 0) { throw "WLX build did not produce PDB symbol files" }
+          $symbolsArchive = Join-Path $runtime[0].DirectoryName "$($runtime[0].BaseName)-WLX-Symbols.7z"
+          Import-Module ./scripts/OIV.Build.Helpers/OIV.Build.Helpers.psd1 -Force -DisableNameChecking
+          $platformTools = Load-PlatformTools ./scripts
+          $archiveToolDefinition = $platformTools.Windows.Tools | Where-Object { $_.Key -eq "ArchiveTool" } | Select-Object -First 1
+          $archiveToolSpec = New-ToolSpec -Key "ArchiveTool" -Name $archiveToolDefinition.Name -Commands $archiveToolDefinition.Commands `
+              -Fallbacks $archiveToolDefinition.Fallbacks -OverridePath $null -Required $true
+          $resolvedTools = Resolve-ToolPaths @($archiveToolSpec) $null
+          $archiveToolPath = Get-RequiredToolPath $resolvedTools "ArchiveTool" "WLX symbol packaging"
+          & $archiveToolPath a -mx9 $symbolsArchive @($symbols.FullName)
+          if ($LASTEXITCODE -ne 0) { throw "WLX symbols packaging failed" }
+
+      - name: Build musl release
+        if: matrix.platform == 'Musl'
+        run: |
+          set -euo pipefail
+          version_header='OIVAppCore/Source/Include/Version.h'
+          major=$(sed -nE 's/.*OIV_VERSION_MAJOR = ([0-9]+);.*/\1/p' "$version_header")
+          minor=$(sed -nE 's/.*OIV_VERSION_MINOR = ([0-9]+);.*/\1/p' "$version_header")
+          patch=$(sed -nE 's/.*OIV_VERSION_PATCH = ([0-9]+);.*/\1/p' "$version_header")
+          revision=$(git rev-list --count "$PUBLISH_SHA")
+          short_hash=$(git rev-parse --short=8 "$PUBLISH_SHA")
+          package_version="$major.$minor.$patch"
+          if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
+            package_version="$package_version.$revision-$short_hash"
+          fi
+          archive_name="OIV-$package_version-linux-x64-musl-GCC.7z"
+          symbols_name="OIV-$package_version-linux-x64-musl-GCC-Symbols.7z"
+          docker build -f Dockerfile -t oiv-musl .
+          docker run --rm \
+            -e OIV_MUSL_ARCHIVE_NAME="$archive_name" \
+            -e OIV_MUSL_SYMBOLS_NAME="$symbols_name" \
+            -e OIV_VERSION_REVISION="$revision" \
+            -e OIV_GIT_SHORT_HASH="$short_hash" \
+            -v "$PWD":/src oiv-musl sh -c '
+            set -eu
+            cd /src
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOIV_BUILD_RENDERER_GL=OFF -DOIV_VULKAN_INCLUDE_DIR=/usr/include -DOIV_GLSLC=/usr/bin/glslc -DOIV_VERSION_REVISION="$OIV_VERSION_REVISION" -DOIV_GIT_SHORT_HASH="$OIV_GIT_SHORT_HASH"
+            cmake --build build -j "$(nproc)"
+            mkdir -p /src/publish
+            cd /src/build/bin
+            mkdir -p .debug
+            for binary in OIViewer ./*.so*; do
+              [ -f "$binary" ] && [ ! -L "$binary" ] || continue
+              readelf --sections "$binary" | grep '\.debug_info' >/dev/null || continue
+              debug_file=".debug/$(basename "$binary").debug"
+              objcopy --only-keep-debug "$binary" "$debug_file"
+              strip --strip-debug "$binary"
+              objcopy --add-gnu-debuglink="$debug_file" "$binary"
+            done
+            [ -n "$(find .debug -maxdepth 1 -type f -name '*.debug' -print -quit)" ]
+            set -- OIViewer Resources
+            for library in ./*.so*; do [ ! -e "$library" ] || set -- "$@" "$library"; done
+            if [ -d ShaderCache ]; then set -- "$@" ShaderCache; fi
+            7z a -mx9 -snl "/src/publish/$OIV_MUSL_ARCHIVE_NAME" "$@"
+            7z a -mx9 "/src/publish/$OIV_MUSL_SYMBOLS_NAME" .debug
+          '
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
@@ -244,9 +336,13 @@ jobs:
           $packages = Get-ReleasePackageSet -Directory "release-package" -OfficialRelease ([bool]::Parse($env:OFFICIAL_RELEASE))
           $outputs = [ordered]@{
               windows_runtime_archive_path = $packages.WindowsRuntimeArchivePath
-              linux_runtime_archive_path = $packages.LinuxRuntimeArchivePath
+              linux_glibc_archive_path = $packages.LinuxGlibcArchivePath
+              linux_musl_archive_path = $packages.LinuxMuslArchivePath
+              windows_symbols_archive_path = $packages.WindowsSymbolsArchivePath
+              linux_glibc_symbols_archive_path = $packages.LinuxGlibcSymbolsArchivePath
+              linux_musl_symbols_archive_path = $packages.LinuxMuslSymbolsArchivePath
               windows_wlx_archive_path = $packages.WindowsWlxArchivePath
-              symbols_archive_path = $packages.SymbolsArchivePath
+              windows_wlx_symbols_archive_path = $packages.WindowsWlxSymbolsArchivePath
               release_title = $packages.ReleaseTitle
               release_tag = $packages.ReleaseTag
               prerelease = $packages.Prerelease.ToString().ToLowerInvariant()
@@ -265,9 +361,13 @@ jobs:
           RELEASE_TITLE: ${{ steps.package.outputs.release_title }}
           PRERELEASE: ${{ steps.package.outputs.prerelease }}
           WINDOWS_RUNTIME_ARCHIVE_PATH: ${{ steps.package.outputs.windows_runtime_archive_path }}
-          LINUX_RUNTIME_ARCHIVE_PATH: ${{ steps.package.outputs.linux_runtime_archive_path }}
+          LINUX_GLIBC_ARCHIVE_PATH: ${{ steps.package.outputs.linux_glibc_archive_path }}
+          LINUX_MUSL_ARCHIVE_PATH: ${{ steps.package.outputs.linux_musl_archive_path }}
+          WINDOWS_SYMBOLS_ARCHIVE_PATH: ${{ steps.package.outputs.windows_symbols_archive_path }}
+          LINUX_GLIBC_SYMBOLS_ARCHIVE_PATH: ${{ steps.package.outputs.linux_glibc_symbols_archive_path }}
+          LINUX_MUSL_SYMBOLS_ARCHIVE_PATH: ${{ steps.package.outputs.linux_musl_symbols_archive_path }}
           WINDOWS_WLX_ARCHIVE_PATH: ${{ steps.package.outputs.windows_wlx_archive_path }}
-          SYMBOLS_ARCHIVE_PATH: ${{ steps.package.outputs.symbols_archive_path }}
+          WINDOWS_WLX_SYMBOLS_ARCHIVE_PATH: ${{ steps.package.outputs.windows_wlx_symbols_archive_path }}
         run: >
           ./.github/scripts/Publish-GitHubRelease.ps1
           -Repository $env:RELEASE_REPOSITORY
@@ -276,4 +376,4 @@ jobs:
           -Title $env:RELEASE_TITLE
           -Prerelease ([bool]::Parse($env:PRERELEASE))
           -MutableTag ([bool]::Parse($env:PRERELEASE))
-          -Archives @($env:WINDOWS_RUNTIME_ARCHIVE_PATH, $env:LINUX_RUNTIME_ARCHIVE_PATH, $env:WINDOWS_WLX_ARCHIVE_PATH, $env:SYMBOLS_ARCHIVE_PATH)
+          -Archives @($env:WINDOWS_RUNTIME_ARCHIVE_PATH, $env:LINUX_GLIBC_ARCHIVE_PATH, $env:LINUX_MUSL_ARCHIVE_PATH, $env:WINDOWS_WLX_ARCHIVE_PATH, $env:WINDOWS_SYMBOLS_ARCHIVE_PATH, $env:LINUX_GLIBC_SYMBOLS_ARCHIVE_PATH, $env:LINUX_MUSL_SYMBOLS_ARCHIVE_PATH, $env:WINDOWS_WLX_SYMBOLS_ARCHIVE_PATH)
