@@ -101,7 +101,7 @@ TEST_CASE("Wayland window-size commands survive maximized and fullscreen restore
                 {
                     if (const auto* size = std::get_if<LWS::EventClientAreaSizeChanged>(&event);
                         size && viewer.GetWindow().GetWindowMode() == LWS::WindowMode::Windowed &&
-                        viewer.GetWindow().GetWindow().GetShowState() == LWS::WindowShowState::Restored &&
+                        viewer.GetWindow().GetWindow().GetReportedShowState() == LWS::WindowShowState::Restored &&
                         Near(size->size.logical.x, quarterSize.x) && Near(size->size.logical.y, quarterSize.y))
                     {
                         if (!viewer.ExecutePredefinedCommand("WindowSizeFullScreen"))
@@ -126,7 +126,7 @@ TEST_CASE("Wayland window-size commands survive maximized and fullscreen restore
                 {
                     if (const auto* size = std::get_if<LWS::EventClientAreaSizeChanged>(&event);
                         size && viewer.GetWindow().GetWindowMode() == LWS::WindowMode::Windowed &&
-                        viewer.GetWindow().GetWindow().GetShowState() == LWS::WindowShowState::Restored &&
+                        viewer.GetWindow().GetWindow().GetReportedShowState() == LWS::WindowShowState::Restored &&
                         Near(size->size.logical.x, halfSize.x) && Near(size->size.logical.y, halfSize.y))
                     {
                         phase = Phase::Finished;

@@ -245,7 +245,7 @@ namespace OIV
                 if (const auto* sizeEvent = std::get_if<LWS::EventClientAreaSizeChanged>(&eventData))
                 {
                     if (const auto requested = fWaylandWindowSizeRequest.OnClientAreaSizeChanged(
-                            fWindow.GetWindowMode(), fWindow.GetWindow().GetShowState(), sizeEvent->size.logical))
+                            fWindow.GetWindowMode(), fWindow.GetWindow().GetReportedShowState(), sizeEvent->size.logical))
                         std::ignore = fWindow.GetWindow().RequestPlacement({.clientSize = *requested});
                 }
 #endif

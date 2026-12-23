@@ -1047,7 +1047,7 @@ namespace OIV
         if (!window.IsCreated() || window.GetWindowMode() != LWS::WindowMode::Windowed)
             return;
 
-        auto state = window.GetShowState();
+        auto state = window.GetReportedShowState();
 #ifdef LWS_HAS_WIN32_BACKEND
         // WM_MOVE may arrive before WM_SIZE publishes the new LWS show state.
         if (const auto hwnd = LWS::Win32::GetHwnd(window))
@@ -1082,7 +1082,7 @@ namespace OIV
                                         fThumbnailAttachmentRestorePending);
         if (fThumbnailPopoutWindow.IsCreated() && fLayout.hasThumbnailGeometry)
         {
-            const auto popoutState = fThumbnailPopoutWindow.GetShowState();
+            const auto popoutState = fThumbnailPopoutWindow.GetReportedShowState();
             if (popoutState != LWS::WindowShowState::Minimized)
             {
                 fLayout.thumbnailMaximized = popoutState == LWS::WindowShowState::Maximized;

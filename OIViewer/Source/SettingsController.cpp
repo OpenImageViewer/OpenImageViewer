@@ -240,7 +240,7 @@ namespace OIV
                         if (!std::holds_alternative<LWS::EventClientAreaSizeChanged>(event) &&
                             !std::holds_alternative<LWS::EventMove>(event))
                             return LWS::EventResponse::Unhandled;
-                        if (target->GetShowState() != LWS::WindowShowState::Restored)
+                        if (target->GetReportedShowState() != LWS::WindowShowState::Restored)
                             return LWS::EventResponse::Unhandled;
                         UpdateWindowPlacement(*target);
                         return LWS::EventResponse::Unhandled;
@@ -290,10 +290,10 @@ namespace OIV
                           : nullptr;
         if (!window || !window->IsCreated())
             return;
-        if (minimized && fEditor->IsVisible() && window->GetShowState() != LWS::WindowShowState::Minimized)
+        if (minimized && fEditor->IsVisible() && window->GetReportedShowState() != LWS::WindowShowState::Minimized)
         {
             UpdateWindowPlacement(*window);
-            fStateBeforeMainMinimize = window->GetShowState();
+            fStateBeforeMainMinimize = window->GetReportedShowState();
             std::ignore = window->RequestShowState(LWS::WindowShowState::Minimized);
         }
         else if (!minimized && fStateBeforeMainMinimize)

@@ -515,7 +515,7 @@ namespace OIV
 #ifdef LWS_HAS_WAYLAND_BACKEND
         fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
         const bool leaveFullscreen   = fWindow.GetWindowMode() != LWS::WindowMode::Windowed;
-        const bool unmaximize        = fWindow.GetWindow().GetShowState() != LWS::WindowShowState::Restored;
+        const bool unmaximize        = fWindow.GetWindow().GetReportedShowState() != LWS::WindowShowState::Restored;
         const bool restoreInProgress = fWaylandWindowSizeRequest.IsPending() || leaveFullscreen || unmaximize;
         fWaylandWindowSizeRequest.Reset();
 #endif
