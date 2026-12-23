@@ -40,6 +40,42 @@ namespace OIV
 
         static ThumbnailControl* PopoutThumbnails(Viewer& viewer) { return viewer.fThumbnailPopoutControl; }
 
+        static bool PressEscapeOnMainWindow(Viewer& viewer)
+        {
+            return viewer.HandleMessages(LWS::EventKeyDown{LWS::KeyCode::Escape});
+        }
+
+        static bool EscapeRestoresThumbnailPopout(Viewer& viewer)
+        {
+            if (!viewer.fThumbnailPopoutHost)
+                return false;
+            viewer.fThumbnailPopoutHost->Route({.kind = LWSUI::InputKind::KeyDown, .key = LWS::KeyCode::Escape});
+            return !viewer.fThumbnailPopoutWindow.IsVisible() && viewer.fWindow.GetShowThumbnailControl();
+        }
+
+        static bool RestoreMainWindow(Viewer& viewer)
+        {
+            viewer.HandleMessages(LWS::EventFocusLost{});
+            if (viewer.fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Restored) != LWS::Result::Success ||
+                viewer.fThumbnailPopoutWindow.IsVisible())
+                return false;
+            viewer.HandleMessages(LWS::EventFocusGained{});
+            return true;
+        }
+
+        static bool IsThumbnailPopoutVisible(const Viewer& viewer)
+        {
+            return viewer.fThumbnailPopoutWindow.IsVisible() &&
+                   viewer.fThumbnailPopoutWindow.IsConfigured() &&
+                   viewer.fThumbnailPopoutWindow.GetReportedShowState() != LWS::WindowShowState::Minimized;
+        }
+
+        static bool AreMainAndThumbnailWindowsMinimized(const Viewer& viewer)
+        {
+            return viewer.fWindow.GetWindow().GetRequestedShowState() == LWS::WindowShowState::Minimized &&
+                   !viewer.fThumbnailPopoutWindow.IsVisible();
+        }
+
         static bool DefersObsoleteScanDuringResize(Viewer& viewer)
         {
             viewer.fResizeInProgress = true;
@@ -152,6 +188,11 @@ TEST_CASE("Wayland thumbnails preview a single opened file and watcher additions
 
         bool initialThumbnailReady{};
         bool addedThumbnailReady{};
+        bool escapeMinimizeRequested{};
+        bool escapeMinimizedBothWindows{};
+        bool escapeRestoreRequested{};
+        bool escapeRestoreShowedPopout{};
+        bool escapeRestoredThumbnailPanel{};
         bool timedOut{};
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         const auto addedImage = folder / "image-new.png";
@@ -178,15 +219,40 @@ TEST_CASE("Wayland thumbnails preview a single opened file and watcher additions
                     const auto found = std::ranges::find(thumbnails->Files(), addedImage.native());
                     addedThumbnailReady = found != thumbnails->Files().end() &&
                                           thumbnails->HasThumbnail(static_cast<size_t>(found - thumbnails->Files().begin()));
+                    if (addedThumbnailReady && !escapeMinimizeRequested)
+                    {
+                        escapeMinimizeRequested =
+                            OIV::ViewerInitialFolderIndexTestAccess::PressEscapeOnMainWindow(viewer);
+                    }
+                    if (escapeMinimizeRequested && !escapeMinimizedBothWindows)
+                        escapeMinimizedBothWindows =
+                            OIV::ViewerInitialFolderIndexTestAccess::AreMainAndThumbnailWindowsMinimized(viewer);
+                    if (escapeMinimizedBothWindows && !escapeRestoreRequested)
+                        escapeRestoreRequested =
+                            OIV::ViewerInitialFolderIndexTestAccess::RestoreMainWindow(viewer);
+                    if (escapeRestoreRequested && !escapeRestoreShowedPopout)
+                        escapeRestoreShowedPopout =
+                            OIV::ViewerInitialFolderIndexTestAccess::IsThumbnailPopoutVisible(viewer);
+                    if (escapeRestoreShowedPopout && !escapeRestoredThumbnailPanel)
+                    {
+                        escapeRestoredThumbnailPanel =
+                            OIV::ViewerInitialFolderIndexTestAccess::EscapeRestoresThumbnailPopout(viewer);
+                    }
                 }
                 timedOut = now >= deadline;
-                if ((initialThumbnailReady && addedThumbnailReady) || timedOut)
+                if ((initialThumbnailReady && addedThumbnailReady && escapeMinimizedBothWindows &&
+                     escapeRestoreShowedPopout && escapeRestoredThumbnailPanel) || timedOut)
                     platform.RequestQuit();
             });
         poll.SetInterval(50);
         CHECK(platform.RunMessageLoop() == LWS::LoopResult::Quit);
         CHECK(initialThumbnailReady);
         CHECK(addedThumbnailReady);
+        CHECK(escapeMinimizeRequested);
+        CHECK(escapeMinimizedBothWindows);
+        CHECK(escapeRestoreRequested);
+        CHECK(escapeRestoreShowedPopout);
+        CHECK(escapeRestoredThumbnailPanel);
         CHECK_FALSE(timedOut);
 
         CHECK_FALSE(OIV::ViewerInitialFolderIndexTestAccess::DefersObsoleteScanDuringResize(viewer));

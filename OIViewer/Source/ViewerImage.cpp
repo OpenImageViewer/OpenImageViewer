@@ -895,6 +895,14 @@ namespace OIV
 
     void Viewer::OpenThumbnailPopout()
     {
+        if (fThumbnailPopoutWindow.IsCreated() && fThumbnailPopoutRequestedVisible)
+        {
+            ShowThumbnailPopout();
+            if (fThumbnailPopoutWindow.IsVisible())
+                std::ignore = fThumbnailPopoutWindow.RequestActivation();
+            return;
+        }
+
         if (!fThumbnailPopoutWindow.IsCreated())
         {
             LWS::WindowConfig popoutConfig{.owner      = &fWindow.GetWindow(),
@@ -911,9 +919,9 @@ namespace OIV
             // background surface before that frame is ready.
             popoutConfig.eraseBackground = false;
             fThumbnailPopoutLastShowState = popoutConfig.showState;
-#ifdef LWS_HAS_WIN32_BACKEND
+    #ifdef LWS_HAS_WIN32_BACKEND
             popoutConfig.position.reset();
-#endif
+    #endif
             if (fThumbnailPopoutWindow.Create(popoutConfig) != LWS::Result::Success)
                 return;
             std::ignore = RestoreWindowPlacement(fThumbnailPopoutWindow,
@@ -931,6 +939,7 @@ namespace OIV
                     {
                         std::ignore                      = fThumbnailPopoutWindow.SetVisible(false);
                         fThumbnailPopoutRequestedVisible = false;
+                        fThumbnailPopoutRestorePending = false;
                         QueueWindowLayoutSave();
                         if (fShowThumbnailPanel)
                         {
@@ -939,9 +948,21 @@ namespace OIV
                         }
                         return LWS::EventResponse::Handled;
                     }
-                    if (const auto* state = std::get_if<LWS::EventShowStateChanged>(&event);
-                        state && state->state != LWS::WindowShowState::Minimized)
-                        fThumbnailPopoutLastShowState = state->state;
+                    if (const auto* state = std::get_if<LWS::EventShowStateChanged>(&event))
+                    {
+                        if (state->state != LWS::WindowShowState::Minimized)
+                        {
+                            if (!fThumbnailPopoutRestorePending)
+                                fThumbnailPopoutLastShowState = state->state;
+                            else if (state->state == fThumbnailPopoutLastShowState &&
+                                     fWindow.GetWindow().GetReportedShowState() != LWS::WindowShowState::Minimized)
+                                fThumbnailPopoutRestorePending = false;
+                        }
+                        else if (fPlatform.GetBackendId() != LWS::BackendId::Wayland &&
+                                 fThumbnailPopoutRestorePending &&
+                                 fWindow.GetWindow().GetReportedShowState() != LWS::WindowShowState::Minimized)
+                            ShowThumbnailPopout();
+                    }
                     if (std::holds_alternative<LWS::EventMove>(event) ||
                         std::holds_alternative<LWS::EventClientAreaSizeChanged>(event) ||
                         std::holds_alternative<LWS::EventShowStateChanged>(event) ||
@@ -961,6 +982,14 @@ namespace OIV
             fThumbnailPopoutInputConnections.Connect(fThumbnailPopoutHost->OnCommandInput,
                                                      [this](const LWSUI::Input& input, bool& handled)
                                                      {
+                                                         if (input.kind == LWSUI::InputKind::KeyDown &&
+                                                             input.key == LWS::KeyCode::Escape && !input.repeat &&
+                                                             !input.control && !input.alt && !input.shift)
+                                                         {
+                                                             handled = true;
+                                                             RestoreThumbnailPopout();
+                                                             return;
+                                                         }
                                                          if (input.kind == LWSUI::InputKind::KeyDown &&
                                                              input.key == LWS::KeyCode::T && input.control &&
                                                              !input.alt && !input.shift)
@@ -982,14 +1011,6 @@ namespace OIV
             fThumbnailPopoutHost->SetRoot(std::move(control));
             fThumbnailPopoutViewportSubscription = fThumbnailPopoutControl->ViewportChanged.Connect(
                 [this](const ThumbnailControl::Viewport& viewport) { UpdateThumbnailRequests(viewport); });
-                                                         if (input.kind == LWSUI::InputKind::KeyDown &&
-                                                             input.key == LWS::KeyCode::Escape && !input.repeat &&
-                                                             !input.control && !input.alt && !input.shift)
-                                                         {
-                                                             handled = true;
-                                                             RestoreThumbnailPopout();
-                                                             return;
-                                                         }
             fThumbnailPopoutScaleSubscription = fThumbnailPopoutControl->DisplayScaleChanged.Subscribe(
                 [this](float scale) { fWindow.GetThumbnailControl().SetDisplayScale(scale); });
             fThumbnailPopoutSelectionSubscription = fThumbnailPopoutControl->SelectionChanged.Subscribe(
@@ -1013,6 +1034,77 @@ namespace OIV
         UpdateThumbnailRequests(fThumbnailPopoutControl->GetViewport());
     }
 
+    void Viewer::RestoreThumbnailPopout()
+    {
+        if (fThumbnailPopoutWindow.IsCreated())
+            std::ignore = fThumbnailPopoutWindow.SetVisible(false);
+        fThumbnailPopoutRequestedVisible = false;
+        fThumbnailAttachmentRestorePending = false;
+        fThumbnailPopoutRestorePending = false;
+        fShowThumbnailPanel = true;
+        fInterface.thumbnailPanel = true;
+        fThumbnailPanelVisibilityOverridden = true;
+        fThumbnailPanelHiddenForEmptyFolder = false;
+        UpdateThumbnailPanelVisibility();
+        ApplyInterface(true);
+        UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+        QueueWindowLayoutSave();
+        std::ignore = fWindow.GetWindow().RequestActivation();
+    }
+
+    void Viewer::HideThumbnailPopoutForMainWindow()
+    {
+        if (!fThumbnailPopoutRequestedVisible || !fThumbnailPopoutWindow.IsCreated() ||
+            !fThumbnailPopoutWindow.IsVisible())
+            return;
+
+        const auto state = fThumbnailPopoutWindow.GetReportedShowState();
+        if (state != LWS::WindowShowState::Minimized)
+            fThumbnailPopoutLastShowState = state;
+        fThumbnailPopoutRestorePending = true;
+        if (fPlatform.GetBackendId() == LWS::BackendId::Wayland)
+            std::ignore = fThumbnailPopoutWindow.SetVisible(false);
+        else if (state != LWS::WindowShowState::Minimized)
+            std::ignore = fThumbnailPopoutWindow.RequestShowState(LWS::WindowShowState::Minimized);
+    }
+
+    bool Viewer::MinimizeWithThumbnailPopout()
+    {
+        if (!fThumbnailPopoutRequestedVisible || !fThumbnailPopoutWindow.IsVisible() ||
+            fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized) != LWS::Result::Success)
+            return false;
+
+        // Wayland does not confirm minimization with a show state event.
+        HideThumbnailPopoutForMainWindow();
+        QueueWindowLayoutSave();
+        return true;
+    }
+
+    void Viewer::ShowThumbnailPopout()
+    {
+        if (!fWindow.GetWindow().IsVisible() || !fThumbnailPopoutRequestedVisible || !fThumbnailPopoutWindow.IsCreated())
+            return;
+
+        // Wayland recreates the shell role on show, using the state set before mapping.
+        const bool setStateBeforeShow = fPlatform.GetBackendId() == LWS::BackendId::Wayland &&
+                                        !fThumbnailPopoutWindow.IsVisible();
+        if (setStateBeforeShow &&
+            fThumbnailPopoutWindow.RequestShowState(fThumbnailPopoutLastShowState) != LWS::Result::Success)
+            return;
+        if (fThumbnailPopoutWindow.SetVisible(true) != LWS::Result::Success)
+            return;
+        if (!setStateBeforeShow)
+            std::ignore = fThumbnailPopoutWindow.RequestShowState(fThumbnailPopoutLastShowState);
+        if (fThumbnailPopoutRestorePending &&
+            (fPlatform.GetBackendId() == LWS::BackendId::Wayland ||
+             (fWindow.GetWindow().GetReportedShowState() != LWS::WindowShowState::Minimized &&
+              fThumbnailPopoutWindow.GetReportedShowState() == fThumbnailPopoutLastShowState)))
+            fThumbnailPopoutRestorePending = false;
+        RestoreThumbnailPopoutAttachment();
+        if (fThumbnailPopoutControl)
+            UpdateThumbnailRequests(fThumbnailPopoutControl->GetViewport());
+    }
+
     void Viewer::UpdateThumbnailPopoutSnapping()
     {
         auto& mainWindow = fWindow.GetWindow();
@@ -1031,23 +1123,6 @@ namespace OIV
         std::ignore = mainWindow.SetSnappingMode(mode);
         std::ignore = mainWindow.SetSnappingRole(fThumbnailSnapToMain ? LWS::WindowSnappingRole::Leader
                                                                       : LWS::WindowSnappingRole::Independent);
-    }
-
-    void Viewer::RestoreThumbnailPopout()
-    {
-        if (fThumbnailPopoutWindow.IsCreated())
-            std::ignore = fThumbnailPopoutWindow.SetVisible(false);
-        fThumbnailPopoutRequestedVisible = false;
-        fThumbnailAttachmentRestorePending = false;
-        fShowThumbnailPanel = true;
-        fInterface.thumbnailPanel = true;
-        fThumbnailPanelVisibilityOverridden = true;
-        fThumbnailPanelHiddenForEmptyFolder = false;
-        UpdateThumbnailPanelVisibility();
-        ApplyInterface(true);
-        UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
-        QueueWindowLayoutSave();
-        std::ignore = fWindow.GetWindow().RequestActivation();
     }
 
     void Viewer::QueueWindowLayoutSave()
