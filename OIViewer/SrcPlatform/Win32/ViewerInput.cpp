@@ -272,7 +272,11 @@ namespace OIV
                 consumedShortcutKeys.reset();
             }
             else
+            {
+                if (MainWindow::GetIsTrayWindow(owner.GetWindowHandle()))
+                    owner.ShowThumbnailPopout();
                 owner.fWindow.SetIsTrayWindow(false);
+            }
             owner.SetAppActive(activation->active);
             return std::nullopt;
         }

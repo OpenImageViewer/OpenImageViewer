@@ -274,7 +274,7 @@ namespace OIV
                 {
                     if (state->state == LWS::WindowShowState::Minimized)
                     {
-                        HideThumbnailPopoutForMainWindow();
+                        HideThumbnailPopoutForMainWindow(ThumbnailHideReason::Minimize);
                     }
                     else if (fPlatform.GetBackendId() != LWS::BackendId::Wayland &&
                              fThumbnailPopoutRestorePending && fThumbnailPopoutWindow.IsCreated())
