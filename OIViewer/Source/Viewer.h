@@ -266,6 +266,7 @@ namespace OIV
         void OnThumbnailResidencyChanged(const ImageResidencyChanged& change);
         LWS::BitmapSharedPtr GetThumbnailBitmap(const ImageResidencyCacheValue& image);
         void OpenThumbnailPopout();
+        void RestoreThumbnailPopout();
         void UpdateThumbnailPopoutSnapping();
         void QueueWindowLayoutSave();
         void UpdateMainWindowLayout();

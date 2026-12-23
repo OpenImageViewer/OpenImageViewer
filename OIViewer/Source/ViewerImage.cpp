@@ -835,18 +835,7 @@ namespace OIV
             [this, isPopoutControl]
             {
                 if (isPopoutControl)
-                {
-                    std::ignore                      = fThumbnailPopoutWindow.SetVisible(false);
-                    fThumbnailPopoutRequestedVisible = false;
-                    fShowThumbnailPanel              = true;
-                    fInterface.thumbnailPanel           = true;
-                    fThumbnailPanelVisibilityOverridden = true;
-                    fThumbnailPanelHiddenForEmptyFolder = false;
-                    UpdateThumbnailPanelVisibility();
-                    ApplyInterface(true);
-                    UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
-                    QueueWindowLayoutSave();
-                }
+                    RestoreThumbnailPopout();
                 else
                     OpenThumbnailPopout();
             });
@@ -993,6 +982,14 @@ namespace OIV
             fThumbnailPopoutHost->SetRoot(std::move(control));
             fThumbnailPopoutViewportSubscription = fThumbnailPopoutControl->ViewportChanged.Connect(
                 [this](const ThumbnailControl::Viewport& viewport) { UpdateThumbnailRequests(viewport); });
+                                                         if (input.kind == LWSUI::InputKind::KeyDown &&
+                                                             input.key == LWS::KeyCode::Escape && !input.repeat &&
+                                                             !input.control && !input.alt && !input.shift)
+                                                         {
+                                                             handled = true;
+                                                             RestoreThumbnailPopout();
+                                                             return;
+                                                         }
             fThumbnailPopoutScaleSubscription = fThumbnailPopoutControl->DisplayScaleChanged.Subscribe(
                 [this](float scale) { fWindow.GetThumbnailControl().SetDisplayScale(scale); });
             fThumbnailPopoutSelectionSubscription = fThumbnailPopoutControl->SelectionChanged.Subscribe(
@@ -1034,6 +1031,23 @@ namespace OIV
         std::ignore = mainWindow.SetSnappingMode(mode);
         std::ignore = mainWindow.SetSnappingRole(fThumbnailSnapToMain ? LWS::WindowSnappingRole::Leader
                                                                       : LWS::WindowSnappingRole::Independent);
+    }
+
+    void Viewer::RestoreThumbnailPopout()
+    {
+        if (fThumbnailPopoutWindow.IsCreated())
+            std::ignore = fThumbnailPopoutWindow.SetVisible(false);
+        fThumbnailPopoutRequestedVisible = false;
+        fThumbnailAttachmentRestorePending = false;
+        fShowThumbnailPanel = true;
+        fInterface.thumbnailPanel = true;
+        fThumbnailPanelVisibilityOverridden = true;
+        fThumbnailPanelHiddenForEmptyFolder = false;
+        UpdateThumbnailPanelVisibility();
+        ApplyInterface(true);
+        UpdateThumbnailRequests(fWindow.GetThumbnailControl().GetViewport());
+        QueueWindowLayoutSave();
+        std::ignore = fWindow.GetWindow().RequestActivation();
     }
 
     void Viewer::QueueWindowLayoutSave()
