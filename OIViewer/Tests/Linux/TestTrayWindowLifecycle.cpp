@@ -173,8 +173,20 @@ TEST_CASE("StatusNotifier tray actions hide, restore, and quit the Wayland windo
             REQUIRE(activateReply != nullptr);
             CHECK(platform.ProcessMessages() == LWS::LoopResult::Continue);
             CHECK(window.IsVisible());
+
+            activateReply.reset(call("/StatusNotifierItem", "org.freedesktop.StatusNotifierItem", "Activate",
+                                     g_variant_new("(ii)", 0, 0)));
+            REQUIRE(activateReply != nullptr);
+            CHECK(platform.ProcessMessages() == LWS::LoopResult::Continue);
+            CHECK_FALSE(window.IsVisible());
             CHECK(activationToken.empty());
             CHECK_FALSE(quitRequested);
+
+            activateReply.reset(call("/StatusNotifierItem", "org.freedesktop.StatusNotifierItem", "Activate",
+                                     g_variant_new("(ii)", 0, 0)));
+            REQUIRE(activateReply != nullptr);
+            CHECK(platform.ProcessMessages() == LWS::LoopResult::Continue);
+            CHECK(window.IsVisible());
 
             std::unique_ptr<GVariant, decltype(&g_variant_unref)> quitReply(
                 call("/Menu", "com.canonical.dbusmenu", "Event",

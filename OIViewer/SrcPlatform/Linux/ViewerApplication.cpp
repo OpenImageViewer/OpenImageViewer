@@ -18,7 +18,12 @@ namespace OIV
                 [this, lifetime](std::string activationToken)
                 {
                     if (!lifetime.expired() && !fViewer.fIsShuttingDown)
-                        Linux::TrayWindowController::ToggleVisibility(fViewer.fWindow.GetWindow(), activationToken);
+                    {
+                        auto& window = fViewer.fWindow.GetWindow();
+                        fViewer.HideThumbnailPopoutForMainWindow(Viewer::ThumbnailHideReason::Tray);
+                        if (Linux::TrayWindowController::ToggleVisibility(window, activationToken))
+                            fViewer.ShowThumbnailPopout();
+                    }
                 },
                 [this, lifetime]
                 {
@@ -84,7 +89,12 @@ namespace OIV
     void ViewerApplication::MinimizeViewer()
     {
         if (CanUseTray())
+        {
+            fViewer.HideThumbnailPopoutForMainWindow(Viewer::ThumbnailHideReason::Tray);
             std::ignore = fViewer.fWindow.SetVisible(false);
+        }
+        else if (fViewer.MinimizeWithThumbnailPopout())
+            return;
         else
             std::ignore = fViewer.fWindow.GetWindow().RequestShowState(LWS::WindowShowState::Minimized);
     }

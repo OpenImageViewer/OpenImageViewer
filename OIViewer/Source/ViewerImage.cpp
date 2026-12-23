@@ -1052,8 +1052,14 @@ namespace OIV
         std::ignore = fWindow.GetWindow().RequestActivation();
     }
 
-    void Viewer::HideThumbnailPopoutForMainWindow()
+    void Viewer::HideThumbnailPopoutForMainWindow(ThumbnailHideReason reason)
     {
+        const bool toTray = reason == ThumbnailHideReason::Tray;
+        if (toTray)
+        {
+            fRestoreThumbnailPopoutPending = false;
+            fThumbnailPopoutRestorePending = false;
+        }
         if (!fThumbnailPopoutRequestedVisible || !fThumbnailPopoutWindow.IsCreated() ||
             !fThumbnailPopoutWindow.IsVisible())
             return;
@@ -1061,8 +1067,8 @@ namespace OIV
         const auto state = fThumbnailPopoutWindow.GetReportedShowState();
         if (state != LWS::WindowShowState::Minimized)
             fThumbnailPopoutLastShowState = state;
-        fThumbnailPopoutRestorePending = true;
-        if (fPlatform.GetBackendId() == LWS::BackendId::Wayland)
+        fThumbnailPopoutRestorePending = !toTray;
+        if (toTray || fPlatform.GetBackendId() == LWS::BackendId::Wayland)
             std::ignore = fThumbnailPopoutWindow.SetVisible(false);
         else if (state != LWS::WindowShowState::Minimized)
             std::ignore = fThumbnailPopoutWindow.RequestShowState(LWS::WindowShowState::Minimized);
@@ -1075,7 +1081,7 @@ namespace OIV
             return false;
 
         // Wayland does not confirm minimization with a show state event.
-        HideThumbnailPopoutForMainWindow();
+        HideThumbnailPopoutForMainWindow(ThumbnailHideReason::Minimize);
         QueueWindowLayoutSave();
         return true;
     }

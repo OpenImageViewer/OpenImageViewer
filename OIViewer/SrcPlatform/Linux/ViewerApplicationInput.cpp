@@ -12,6 +12,8 @@ namespace OIV
 {
     void ViewerApplication::CloseApplication(bool closeToTray)
     {
+        if (closeToTray && CanUseTray())
+            fViewer.HideThumbnailPopoutForMainWindow(Viewer::ThumbnailHideReason::Tray);
         std::ignore = Linux::TrayWindowController::Close(fViewer.fWindow.GetWindow(), closeToTray, CanUseTray(),
                                                          [this] { fPlatform.RequestQuit(); });
     }
