@@ -47,7 +47,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 # Package selection is shared by the workflow and offline tests. A release is complete only when all
-# four products exist, so a missing WLX build cannot silently turn into a standalone-only release.
+# eight products exist, including runtime and symbols archives for every published target.
 function Get-ReleasePackageSet {
     [CmdletBinding()]
     param(
@@ -57,12 +57,20 @@ function Get-ReleasePackageSet {
 
     $symbolsPattern = '-Symbols(?:\.[^.]+)+$'
     $wlxPattern = '-Win32-[^-]+-[^-.]+-WLX\.zip$'
+    $windowsWlxSymbolsPattern = '-Win32-[^-]+-[^-.]+-WLX-Symbols\.7z$'
+    $windowsSymbolsPattern = '-Win32-[^-]+-[^-.]+-Symbols\.7z$'
+    $linuxGlibcSymbolsPattern = '-linux-[^-]+-glibc-[^-]+-Symbols\.7z$'
+    $linuxMuslSymbolsPattern = '-linux-[^-]+-musl-GCC-Symbols\.7z$'
     $archives = @(Get-ChildItem -LiteralPath $Directory -Recurse -File | Where-Object { $_.Name -match '^OIV-.+(?:\.[^.]+)+$' })
     $groups = [ordered]@{
         "Windows runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -notmatch $wlxPattern -and $_.Name -match '-Win32-[^-]+-[^-.]+\.' })
-        "Linux runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -match '-linux-[^-]+-[^-.]+\.' })
+        "Linux glibc runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -match '-linux-[^-]+-glibc-[^-.]+\.' })
+        "Linux musl runtime" = @($archives | Where-Object { $_.Name -match '-linux-[^-]+-musl-GCC\.7z$' })
         "Windows WLX" = @($archives | Where-Object { $_.Name -match $wlxPattern })
-        "symbols" = @($archives | Where-Object { $_.Name -match $symbolsPattern })
+        "Windows WLX symbols" = @($archives | Where-Object { $_.Name -match $windowsWlxSymbolsPattern })
+        "Windows symbols" = @($archives | Where-Object { $_.Name -match $windowsSymbolsPattern })
+        "Linux glibc symbols" = @($archives | Where-Object { $_.Name -match $linuxGlibcSymbolsPattern })
+        "Linux musl symbols" = @($archives | Where-Object { $_.Name -match $linuxMuslSymbolsPattern })
     }
     foreach ($group in $groups.GetEnumerator()) {
         if ($group.Value.Count -ne 1) {
@@ -91,9 +99,13 @@ function Get-ReleasePackageSet {
 
     [PSCustomObject]@{
         WindowsRuntimeArchivePath = $groups["Windows runtime"][0].FullName
-        LinuxRuntimeArchivePath = $groups["Linux runtime"][0].FullName
+        LinuxGlibcArchivePath = $groups["Linux glibc runtime"][0].FullName
+        LinuxMuslArchivePath = $groups["Linux musl runtime"][0].FullName
         WindowsWlxArchivePath = $groups["Windows WLX"][0].FullName
-        SymbolsArchivePath = $groups["symbols"][0].FullName
+        WindowsWlxSymbolsArchivePath = $groups["Windows WLX symbols"][0].FullName
+        WindowsSymbolsArchivePath = $groups["Windows symbols"][0].FullName
+        LinuxGlibcSymbolsArchivePath = $groups["Linux glibc symbols"][0].FullName
+        LinuxMuslSymbolsArchivePath = $groups["Linux musl symbols"][0].FullName
         ReleaseTitle = $title
         ReleaseTag = if ($OfficialRelease) { $title } else { "snapshot" }
         Prerelease = -not $OfficialRelease

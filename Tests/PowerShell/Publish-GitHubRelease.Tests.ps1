@@ -6,7 +6,20 @@ Describe "Publish-GitHubRelease" {
     BeforeEach {
         $env:GH_TOKEN = "test-token"
         $env:GITHUB_STEP_SUMMARY = ""
-        $archives = @("OIV-windows-runtime.7z", "OIV-linux-runtime.7z", "OIV-symbols.7z", "OIV-windows-WLX.zip")
+        $archives = @(
+            "OIViewer-windows-runtime.7z",
+            "OIViewer-linux-glibc-runtime.7z",
+            "OIViewer-linux-musl-runtime.7z",
+            "OIViewer-windows-symbols.7z",
+            "OIViewer-linux-glibc-symbols.7z",
+            "OIViewer-linux-musl-symbols.7z",
+            "OIV-WLX-windows-runtime.zip",
+            "OIV-WLX-windows-symbols.7z",
+            "OIV-WLX-linux-glibc-runtime.7z",
+            "OIV-WLX-linux-glibc-symbols.7z",
+            "OIV-WLX-linux-musl-runtime.7z",
+            "OIV-WLX-linux-musl-symbols.7z"
+        )
     }
 
     Context "GitHub CLI failures" {
@@ -71,10 +84,18 @@ Describe "Publish-GitHubRelease" {
 
             Assert-MockCalled Invoke-Gh 1 -ParameterFilter {
                 $Arguments[1] -eq "upload" -and
-                $Arguments -contains "OIV-windows-runtime.7z" -and
-                $Arguments -contains "OIV-linux-runtime.7z" -and
-                $Arguments -contains "OIV-symbols.7z" -and
-                $Arguments -contains "OIV-windows-WLX.zip"
+                $Arguments -contains "OIViewer-windows-runtime.7z" -and
+                $Arguments -contains "OIViewer-linux-glibc-runtime.7z" -and
+                $Arguments -contains "OIViewer-linux-musl-runtime.7z" -and
+                $Arguments -contains "OIV-WLX-windows-runtime.zip" -and
+                $Arguments -contains "OIViewer-windows-symbols.7z" -and
+                $Arguments -contains "OIViewer-linux-glibc-symbols.7z" -and
+                $Arguments -contains "OIViewer-linux-musl-symbols.7z" -and
+                $Arguments -contains "OIV-WLX-windows-symbols.7z" -and
+                $Arguments -contains "OIV-WLX-linux-glibc-runtime.7z" -and
+                $Arguments -contains "OIV-WLX-linux-glibc-symbols.7z" -and
+                $Arguments -contains "OIV-WLX-linux-musl-runtime.7z" -and
+                $Arguments -contains "OIV-WLX-linux-musl-symbols.7z"
             }
             Assert-MockCalled Set-TagCommitSha 1 -Scope It -ParameterFilter {
                 $Tag -eq "snapshot" -and $TargetSha -eq "new-sha"
@@ -168,10 +189,18 @@ Describe "Publish-GitHubRelease" {
                 [PSCustomObject]@{
                     isPrerelease = $false
                     assets = @(
-                        [PSCustomObject]@{ name = "OIV-windows-runtime.7z" },
-                        [PSCustomObject]@{ name = "OIV-linux-runtime.7z" },
-                        [PSCustomObject]@{ name = "OIV-symbols.7z" },
-                        [PSCustomObject]@{ name = "OIV-windows-WLX.zip" },
+                        [PSCustomObject]@{ name = "OIViewer-windows-runtime.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-linux-glibc-runtime.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-linux-musl-runtime.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-windows-runtime.zip" },
+                        [PSCustomObject]@{ name = "OIViewer-windows-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-linux-glibc-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-linux-musl-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-windows-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-linux-glibc-runtime.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-linux-glibc-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-linux-musl-runtime.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-linux-musl-symbols.7z" },
                         [PSCustomObject]@{ name = "obsolete.7z" }
                     )
                 }
@@ -210,7 +239,12 @@ Describe "Publish-GitHubRelease" {
             # Assets replaced through --clobber are expected and must not be removed by stale-asset cleanup.
             Assert-MockCalled Invoke-Gh 0 -ParameterFilter {
                 $Arguments[1] -eq "delete-asset" -and $Arguments[3] -in @(
-                    "OIV-windows-runtime.7z", "OIV-linux-runtime.7z", "OIV-symbols.7z", "OIV-windows-WLX.zip"
+                    "OIViewer-windows-runtime.7z", "OIViewer-linux-glibc-runtime.7z",
+                    "OIViewer-linux-musl-runtime.7z", "OIV-WLX-windows-runtime.zip",
+                    "OIViewer-windows-symbols.7z", "OIViewer-linux-glibc-symbols.7z",
+                    "OIViewer-linux-musl-symbols.7z", "OIV-WLX-windows-symbols.7z",
+                    "OIV-WLX-linux-glibc-runtime.7z", "OIV-WLX-linux-glibc-symbols.7z",
+                    "OIV-WLX-linux-musl-runtime.7z", "OIV-WLX-linux-musl-symbols.7z"
                 )
             }
         }
@@ -228,8 +262,12 @@ Describe "Release package selection" {
         param([string]$Version)
         $names = @(
             "OIV-$Version-Win32-x64-LLVM.7z",
-            "OIV-$Version-linux-x64-LLVM.7z",
+            "OIV-$Version-linux-x64-glibc-LLVM.7z",
+            "OIV-$Version-linux-x64-musl-GCC.7z",
             "OIV-$Version-Win32-x64-LLVM-Symbols.7z",
+            "OIV-$Version-linux-x64-glibc-LLVM-Symbols.7z",
+            "OIV-$Version-linux-x64-musl-GCC-Symbols.7z",
+            "OIV-$Version-Win32-x64-LLVM-WLX-Symbols.7z",
             "OIV-$Version-Win32-x64-LLVM-WLX.zip"
         )
         foreach ($name in $names) {
@@ -237,7 +275,7 @@ Describe "Release package selection" {
         }
     }
 
-    It "selects four separate official-release archives" {
+    It "selects eight separate official-release archives" {
         New-TestPackageSet "1.2.3"
         $packages = Get-ReleasePackageSet -Directory $directory -OfficialRelease $true
         $packages.ReleaseTitle | Should Be "OIV-1.2.3"
@@ -246,8 +284,12 @@ Describe "Release package selection" {
         Split-Path $packages.WindowsRuntimeArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM.7z"
         Split-Path $packages.WindowsWlxArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-WLX.zip"
         $packages.WindowsRuntimeArchivePath | Should Not Be $packages.WindowsWlxArchivePath
-        Test-Path -LiteralPath $packages.LinuxRuntimeArchivePath | Should Be $true
-        Test-Path -LiteralPath $packages.SymbolsArchivePath | Should Be $true
+        Split-Path $packages.LinuxGlibcArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc-LLVM.7z"
+        Split-Path $packages.LinuxMuslArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl-GCC.7z"
+        Split-Path $packages.WindowsSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-Symbols.7z"
+        Split-Path $packages.LinuxGlibcSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc-LLVM-Symbols.7z"
+        Split-Path $packages.LinuxMuslSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl-GCC-Symbols.7z"
+        Split-Path $packages.WindowsWlxSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-WLX-Symbols.7z"
     }
 
     It "keeps snapshot version and rolling tag behavior" {
@@ -262,6 +304,12 @@ Describe "Release package selection" {
         New-TestPackageSet "1.2.3"
         Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Win32-x64-LLVM-WLX.zip")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX archive, found 0"
+    }
+
+    It "rejects a missing WLX symbols package" {
+        New-TestPackageSet "1.2.3"
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Win32-x64-LLVM-WLX-Symbols.7z")
+        { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX symbols archive, found 0"
     }
 
     It "rejects duplicate WLX packages" {
@@ -283,7 +331,13 @@ Describe "Release package selection" {
 
     It "rejects missing standalone packages" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-LLVM.7z")
-        { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Linux runtime archive, found 0"
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-glibc-LLVM.7z")
+        { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Linux glibc runtime archive, found 0"
+    }
+
+    It "rejects a missing musl package" {
+        New-TestPackageSet "1.2.3"
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-musl-GCC.7z")
+        { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Linux musl runtime archive, found 0"
     }
 }

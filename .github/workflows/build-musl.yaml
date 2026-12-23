@@ -1,0 +1,25 @@
+name: Musl Build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Cache musl build directory
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: musl-build-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'OIViewer/CMakeLists.txt', 'OIVAppCore/CMakeLists.txt', 'OIVShared/CMakeLists.txt', 'Tests/CMakeLists.txt', 'External/**/CMakeLists.txt') }}
+          restore-keys: |
+            musl-build-${{ runner.os }}-
+      - name: 'Build image (alpine)'
+        run: docker build -f Dockerfile -t oiv-musl .
+      - name: Run musl build (source mounted)
+        run: |
+          docker run --rm -v "$PWD":/src oiv-musl sh -c "cd /src && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOIV_BUILD_RENDERER_GL=OFF -DOIV_VULKAN_INCLUDE_DIR=/usr/include -DOIV_GLSLC=/usr/bin/glslc -DOIV_VERSION_REVISION=0 -DOIV_GIT_SHORT_HASH=00000000 && cmake --build build -j \$(nproc)"
