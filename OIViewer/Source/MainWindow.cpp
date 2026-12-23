@@ -432,7 +432,7 @@ namespace OIV
 #ifdef LWS_HAS_WAYLAND_BACKEND
         const bool showClientFrameBorder = fInterface.borders && !fWindow.GetParent() &&
                                            fWindow.GetWindowMode() == LWS::WindowMode::Windowed &&
-                                           fWindow.GetShowState() == LWS::WindowShowState::Restored;
+                                           fWindow.GetReportedShowState() == LWS::WindowShowState::Restored;
         const float borderInset = showClientFrameBorder && fMainUiHost ? fMainUiHost->Style().borderWidth : 0.f;
 #else
         constexpr float borderInset = 0.f;

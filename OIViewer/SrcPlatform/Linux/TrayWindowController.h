@@ -20,22 +20,21 @@ namespace OIV::Linux
             return false;
         }
 
-        static void ToggleVisibility(LWS::Window& window, const std::string& activationToken)
+        static bool ToggleVisibility(LWS::Window& window, const std::string& activationToken)
         {
-            if (!window.IsVisible() || window.GetShowState() == LWS::WindowShowState::Minimized)
-            {
-                // Map the viewer before asking the compositor to activate its surface.
-                std::ignore = window.SetVisible(true);
-                std::ignore = window.RequestShowState(LWS::WindowShowState::Restored);
-                if (activationToken.empty())
-                    std::ignore = window.RequestActivation();
-                else
-                    std::ignore = window.RequestActivation(activationToken);
-            }
-            else
+            if (window.IsVisible() && window.GetRequestedShowState() != LWS::WindowShowState::Minimized)
             {
                 std::ignore = window.SetVisible(false);
+                return false;
             }
+            if (window.SetVisible(true) != LWS::Result::Success)
+                return false;
+            // Clear our own minimize request before activation. Wayland cannot report
+            // whether the compositor has applied it.
+            if (window.GetRequestedShowState() == LWS::WindowShowState::Minimized)
+                std::ignore = window.RequestShowState(LWS::WindowShowState::Restored);
+            std::ignore = window.RequestActivation(activationToken);
+            return true;
         }
     };
 }  // namespace OIV::Linux

@@ -52,7 +52,7 @@ namespace OIV
     {
         const auto sequence = ++fClipboardPasteSequence;
         const auto lifetime = fUiWeakLifetime;
-        const auto finish = [this, lifetime, sequence, completion = std::move(completion)](
+        auto finish = [this, lifetime, sequence, completion = std::move(completion)](
                                 ClipboardPasteResult result) mutable
         {
             if (lifetime.expired())

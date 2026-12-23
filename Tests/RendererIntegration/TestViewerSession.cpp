@@ -222,7 +222,7 @@ TEST_CASE("Viewer restores the last normal placement after restarting maximized"
         REQUIRE(GetWindowRect(*LWS::Win32::GetHwnd(window), &before));
         // Maximize and close before the debounced layout writer can run.
         REQUIRE(window.RequestShowState(LWS::WindowShowState::Maximized) == LWS::Result::Success);
-        REQUIRE(window.GetShowState() == LWS::WindowShowState::Maximized);
+        REQUIRE(window.GetReportedShowState() == LWS::WindowShowState::Maximized);
         if (stopBeforeDestroy)
         {
             REQUIRE(viewer.GetWindow().SetVisible(false) == LWS::Result::Success);
@@ -235,9 +235,9 @@ TEST_CASE("Viewer restores the last normal placement after restarting maximized"
         OIV::Viewer viewer(platform, session, directories, paths, {});
         viewer.Init({}, {.renderer = OIV::RendererType::Null}, config);
         auto& window = viewer.GetWindow().GetWindow();
-        REQUIRE(window.GetShowState() == LWS::WindowShowState::Maximized);
+        REQUIRE(window.GetReportedShowState() == LWS::WindowShowState::Maximized);
         REQUIRE(window.RequestShowState(LWS::WindowShowState::Restored) == LWS::Result::Success);
-        REQUIRE(window.GetShowState() == LWS::WindowShowState::Restored);
+        REQUIRE(window.GetReportedShowState() == LWS::WindowShowState::Restored);
         RECT after{};
         REQUIRE(GetWindowRect(*LWS::Win32::GetHwnd(window), &after));
         CHECK(after.left == before.left);

@@ -108,10 +108,10 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
     SendMessageW(main, WM_NCLBUTTONDOWN, HTMAXBUTTON, maximizePosition);
     SendMessageW(main, WM_NCLBUTTONUP, HTMAXBUTTON, maximizePosition);
     std::ignore = platform.ProcessMessages();
-    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Maximized);
+    CHECK(window.GetWindow().GetReportedShowState() == LWS::WindowShowState::Maximized);
     REQUIRE(window.GetWindow().RequestShowState(LWS::WindowShowState::Restored) == LWS::Result::Success);
     std::ignore = platform.ProcessMessages();
-    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Restored);
+    CHECK(window.GetWindow().GetReportedShowState() == LWS::WindowShowState::Restored);
     const unsigned basicMenuBuilds = menuBuilds;
     menuHasShortcuts               = true;
     window.RefreshMenu();
@@ -199,12 +199,12 @@ TEST_CASE("Viewer title replaces the native caption without covering the canvas"
         std::ignore = platform.ProcessMessages();
     };
     clickTitleButton(1);
-    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Maximized);
+    CHECK(window.GetWindow().GetReportedShowState() == LWS::WindowShowState::Maximized);
     clickTitleButton(1);
-    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Restored);
+    CHECK(window.GetWindow().GetReportedShowState() == LWS::WindowShowState::Restored);
     clickTitleButton(2);
     CHECK(minimizeRequests == 1);
-    CHECK(window.GetWindow().GetShowState() == LWS::WindowShowState::Restored);
+    CHECK(window.GetWindow().GetReportedShowState() == LWS::WindowShowState::Restored);
     clickTitleButton(0);
     CHECK(closeRequests == 1);
     CHECK(window.GetWindow().IsCreated());

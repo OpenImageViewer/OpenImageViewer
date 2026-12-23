@@ -37,7 +37,7 @@ namespace OIV
                         return;
                     }
                     auto& window = fViewer.fWindow.GetWindow();
-                    if (!window.IsVisible() || window.GetShowState() == LWS::WindowShowState::Minimized)
+                    if (!window.IsVisible() || window.GetReportedShowState() == LWS::WindowShowState::Minimized)
                     {
                         std::ignore = fViewer.fWindow.SetVisible(true);
                         std::ignore = window.RequestShowState(LWS::WindowShowState::Restored);
