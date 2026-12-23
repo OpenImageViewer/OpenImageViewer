@@ -266,6 +266,9 @@ namespace OIV
         void OnThumbnailResidencyChanged(const ImageResidencyChanged& change);
         LWS::BitmapSharedPtr GetThumbnailBitmap(const ImageResidencyCacheValue& image);
         void OpenThumbnailPopout();
+        void HideThumbnailPopoutForMainWindow();
+        bool MinimizeWithThumbnailPopout();
+        void ShowThumbnailPopout();
         void RestoreThumbnailPopout();
         void UpdateThumbnailPopoutSnapping();
         void QueueWindowLayoutSave();
@@ -472,7 +475,7 @@ namespace OIV
         bool fHasRestoredMainPosition{};
         bool fRestoreThumbnailPopoutPending{};
         bool fThumbnailAttachmentRestorePending{};
-        std::optional<LWS::WindowShowState> fThumbnailPopoutStateBeforeMainMinimize;
+        bool fThumbnailPopoutRestorePending{};
         LWS::WindowShowState fThumbnailPopoutLastShowState = LWS::WindowShowState::Restored;
         bool fThumbnailPopoutRequestedVisible{};
         bool fShowSubImagePanel = true;

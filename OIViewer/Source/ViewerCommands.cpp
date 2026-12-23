@@ -214,6 +214,11 @@ namespace OIV
         }
         else if (type == "toggleThumbnailPanel")
         {
+            if (fThumbnailPopoutRequestedVisible && !fThumbnailPopoutWindow.IsVisible())
+            {
+                OpenThumbnailPopout();
+                return;
+            }
             if (fThumbnailPopoutWindow.IsVisible())
             {
                 std::ignore                        = fThumbnailPopoutWindow.SetVisible(false);

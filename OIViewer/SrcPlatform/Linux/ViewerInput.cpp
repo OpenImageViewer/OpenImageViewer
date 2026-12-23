@@ -55,6 +55,10 @@ namespace OIV
             .alt     = fPlatform.IsKeyPressed(LWS::KeyCode::Alt).value_or(false),
             .win     = fPlatform.IsKeyPressed(LWS::KeyCode::Win).value_or(false),
         };
+        if (keyEvent->key == LWS::KeyCode::Escape && !modifiers.control && !modifiers.shift && !modifiers.alt &&
+            !modifiers.win && !fWindow.HasKeyboardOverlay() && MinimizeWithThumbnailPopout())
+            return true;
+
         bool handled        = false;
         const auto commands = fRawInputState->keyBindings.Resolve(keyEvent->key, modifiers);
         if (!commands.empty() && fWindow.MenuOwnsKeyboard())

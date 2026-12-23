@@ -274,28 +274,20 @@ namespace OIV
                 {
                     if (state->state == LWS::WindowShowState::Minimized)
                     {
-                        if (fThumbnailPopoutWindow.IsCreated() && fThumbnailPopoutRequestedVisible)
-                        {
-                            const auto currentState = fThumbnailPopoutWindow.GetShowState();
-                            if (currentState != LWS::WindowShowState::Minimized)
-                                fThumbnailPopoutLastShowState = currentState;
-                            fThumbnailPopoutStateBeforeMainMinimize = fThumbnailPopoutLastShowState;
-                            if (currentState != LWS::WindowShowState::Minimized)
-                                std::ignore = fThumbnailPopoutWindow.RequestShowState(LWS::WindowShowState::Minimized);
-                        }
+                        HideThumbnailPopoutForMainWindow();
                     }
-                    else if (fThumbnailPopoutStateBeforeMainMinimize && fThumbnailPopoutWindow.IsCreated())
+                    else if (fPlatform.GetBackendId() != LWS::BackendId::Wayland &&
+                             fThumbnailPopoutRestorePending && fThumbnailPopoutWindow.IsCreated())
                     {
-                        const auto restoreState = *fThumbnailPopoutStateBeforeMainMinimize;
-                        fThumbnailPopoutStateBeforeMainMinimize.reset();
                         std::ignore = RestoreWindowPlacement(
                             fThumbnailPopoutWindow,
                             LWS::WindowPlacementRequest{.position   = fLayout.thumbnail.position,
                                                         .clientSize = fLayout.thumbnail.clientSize},
                             fLayout.thumbnail.positionScale);
-                        std::ignore = fThumbnailPopoutWindow.RequestShowState(restoreState);
                         if (fThumbnailPopoutRequestedVisible)
-                            std::ignore = fThumbnailPopoutWindow.SetVisible(true);
+                            ShowThumbnailPopout();
+                        else
+                            fThumbnailPopoutRestorePending = false;
                     }
                 }
                 const bool handled = HandleEventCallback([&]() { return HandleMessages(eventData); });
@@ -573,6 +565,10 @@ namespace OIV
         fThumbnailNavigationConnection = fWindow.CommandInput().Connect(
             [this](const LWSUI::Input& input, bool& handled)
             {
+                if (!handled && input.kind == LWSUI::InputKind::KeyDown &&
+                    input.key == LWS::KeyCode::Escape && !input.repeat && !input.control && !input.shift &&
+                    !input.alt && !fWindow.HasKeyboardOverlay())
+                    handled = MinimizeWithThumbnailPopout();
                 // Handle the application shortcut before UIHost interprets Tab as focus traversal.
                 if (!handled && input.key == LWS::KeyCode::Tab && !input.control && !input.shift && !input.alt &&
                     !fWindow.HasKeyboardOverlay())

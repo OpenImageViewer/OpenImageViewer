@@ -19,6 +19,10 @@ namespace OIV
             return;
 
         fIsActive = active;
+        // Wayland configure can report Restored while the compositor is minimizing the window.
+        // Wait for keyboard focus to return before mapping its detached thumbnail again.
+        if (active && fPlatform.GetBackendId() == LWS::BackendId::Wayland && fThumbnailPopoutRestorePending)
+            ShowThumbnailPopout();
         if (fIsActive && fFileReloadPolicy.HasPendingReloadFor(GetOpenedFileName()))
             PerformReloadFile(GetOpenedFileName());
         else
