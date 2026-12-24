@@ -50,6 +50,7 @@ namespace OIV
             SlideshowInterval,
             QuickBrowseDelay,
             MouseWheelZoomSensitivity,
+            KeyboardZoomSensitivity,
             ThumbnailPadding,
             ThumbnailCache,
             ThumbnailAlphaBlending,

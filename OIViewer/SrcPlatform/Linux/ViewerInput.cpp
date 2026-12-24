@@ -64,7 +64,7 @@ namespace OIV
         if (!commands.empty() && fWindow.MenuOwnsKeyboard())
             fWindow.RefreshMenu();
         for (const std::string& command : commands)
-            handled = ExecutePredefinedCommand(command) || handled;
+            handled = ExecutePredefinedCommand(command, ZoomInputSource::Keyboard) || handled;
         return handled;
     }
 

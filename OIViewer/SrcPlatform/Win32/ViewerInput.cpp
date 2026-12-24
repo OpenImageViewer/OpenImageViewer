@@ -115,6 +115,18 @@ namespace OIV
         fRawInputState->rawInput.Enable(true);
     }
 
+    bool Viewer::HandleMouseWheel(const LWS::EventMouseWheel& wheel, bool allowWhenRawInputActive)
+    {
+        if (fRawMouseInputActive && !allowWhenRawInputActive)
+            return false;
+
+        const auto size   = fWindow.GetCanvasWindow().GetClientAreaMetrics().logical;
+        const bool inside = wheel.position.x >= 0 && wheel.position.y >= 0 && wheel.position.x < size.x &&
+                            wheel.position.y < size.y;
+        fMouseInput->Wheel(wheel.steps(), inside);
+        return true;
+    }
+
     int Viewer::GetRawNavigationDirection() const
     {
         return fMouseInput->GetNavigationDirection();
@@ -145,7 +157,7 @@ namespace OIV
             if (owner.fWindow.MenuOwnsKeyboard())
                 owner.fWindow.RefreshMenu();
             for (const auto& binding : bindings)
-                owner.ExecutePredefinedCommand(binding.commandDescription);
+                owner.ExecutePredefinedCommand(binding.commandDescription, ZoomInputSource::Keyboard);
         }
         return matched;
     }
@@ -167,17 +179,9 @@ namespace OIV
             UpdateTexelPos();
             return 1;
         }
-        if (fShell.forwardKey || !fRawMouseInputActive)
-        {
-            if (const auto* wheel = std::get_if<LWS::EventMouseWheel>(&eventData))
-            {
-                const auto size   = fWindow.GetCanvasWindow().GetClientAreaMetrics().logical;
-                const bool inside = wheel->position.x >= 0 && wheel->position.y >= 0 && wheel->position.x < size.x &&
-                                    wheel->position.y < size.y;
-                fMouseInput->Wheel(wheel->steps(), inside);
-                return 1;
-            }
-        }
+        if (const auto* wheel = std::get_if<LWS::EventMouseWheel>(&eventData);
+            wheel != nullptr && HandleMouseWheel(*wheel, static_cast<bool>(fShell.forwardKey)))
+            return 1;
         return 0;
     }
 
@@ -318,15 +322,7 @@ namespace OIV
         else if (std::holds_alternative<LWS::EventMove>(eventData))
             fMonitorProvider.UpdateFromWindow(fWindow.GetWindow());
         else if (const auto* wheel = std::get_if<LWS::EventMouseWheel>(&eventData))
-        {
-            if (!fRawMouseInputActive)
-            {
-                const auto size = fWindow.GetCanvasWindow().GetClientAreaMetrics().logical;
-                const bool inside = wheel->position.x >= 0 && wheel->position.y >= 0 &&
-                                    wheel->position.x < size.x && wheel->position.y < size.y;
-                fMouseInput->Wheel(wheel->steps(), inside);
-            }
-        }
+            std::ignore = HandleMouseWheel(*wheel, false);
         else if (std::holds_alternative<LWS::EventPaint>(eventData))
         {
             CompleteInitializationIfReady();

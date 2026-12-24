@@ -26,9 +26,15 @@ namespace OIV
     {
         const std::string cx = args.GetArgValue("cx");
         const std::string cy = args.GetArgValue("cy");
+        const std::string input = args.GetArgValue("input");
+        ZoomInputSource inputSource = ZoomInputSource::Command;
+        if (input == "keyboard")
+            inputSource = ZoomInputSource::Keyboard;
+        else if (input == "wheel")
+            inputSource = ZoomInputSource::MouseWheel;
 
         return ZoomCommand{std::atof(args.GetArgValue("val").c_str()), cx.empty() ? -1 : std::atoi(cx.c_str()),
-                           cy.empty() ? -1 : std::atoi(cy.c_str())};
+                           cy.empty() ? -1 : std::atoi(cy.c_str()), inputSource};
     }
 
     LLUtils::native_string_type ViewCommandPolicy::FormatZoomResult(double scale)

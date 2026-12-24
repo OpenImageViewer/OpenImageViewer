@@ -33,6 +33,7 @@ Improved: Error reports include nested causes, the originating thread, and a lim
 Improved: Track event listener lifetimes to reduce callbacks to removed listeners during errors or shutdown; improve text and file-path handling across Windows and Linux
 Improved: Reuse measured glyph data for text rendering and support explicit text direction
 Improved: Normalize mouse-wheel movement, keep the pointer visible while panning, and reduce conflicts between selection gestures
+Added: Separate sensitivity settings for keyboard zoom and mouse-wheel zoom.
 Improved: Handle key repeats consistently across Windows and Linux so one-shot shortcut actions run once per press
 Improved: Zoom snaps to 100%; selection boxes render correctly in OpenGL, can be canceled or closed cleanly, and scroll into view when needed
 Added: File-type associations and prompts, per-user settings and cache folders, file-manager actions, thumbnail commands, and improved handling of files opened from the command line

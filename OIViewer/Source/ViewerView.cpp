@@ -234,16 +234,17 @@ namespace OIV
             CommandManager::CommandRequest request;
             request.displayName = "Zoom";
             request.args        = CommandManager::CommandArgs::FromString(
-                "val=" + std::to_string(wheelSteps) + ";cx=" + std::to_string(zoomX) + ";cy=" + std::to_string(zoomY));
+                "val=" + std::to_string(wheelSteps) + ";cx=" + std::to_string(zoomX) + ";cy=" +
+                std::to_string(zoomY) + ";input=wheel");
             request.commandName = "cmd_zoom";
             ExecuteCommand(request);
         }
     }
 
-    void Viewer::ZoomInternal(double steps, int zoomX, int zoomY)
+    void Viewer::ZoomInternal(double steps, int zoomX, int zoomY, AdaptiveMotion* motion)
     {
-        const double adaptiveAmount = fAdaptiveZoom.Add(steps);
-        const double adjustedAmount = ViewActionController::RelativeZoom(GetScale(), adaptiveAmount);
+        const double amount = motion ? motion->Add(steps) : ZoomAmountPerWheelStep * steps;
+        const double adjustedAmount = ViewActionController::RelativeZoom(GetScale(), amount);
         SetZoomInternal(adjustedAmount, zoomX, zoomY);
     }
 

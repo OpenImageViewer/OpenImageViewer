@@ -56,7 +56,19 @@ namespace OIV
         if (IsImageOpen())
         {
             const ZoomCommand command = ViewCommandPolicy::ParseZoom(request.args);
-            ZoomInternal(command.steps, command.centerX, command.centerY);
+            AdaptiveMotion* motion = nullptr;
+            switch (command.inputSource)
+            {
+                case ZoomInputSource::Keyboard:
+                    motion = &fAdaptiveKeyboardZoom;
+                    break;
+                case ZoomInputSource::MouseWheel:
+                    motion = &fAdaptiveWheelZoom;
+                    break;
+                case ZoomInputSource::Command:
+                    break;
+            }
+            ZoomInternal(command.steps, command.centerX, command.centerY, motion);
             result.resValue = ViewCommandPolicy::FormatZoomResult(GetScale());
         }
     }
@@ -899,9 +911,20 @@ namespace OIV
         fCommandController.AddCommandCallbacks(registrations);
     }
 
-    bool Viewer::ExecutePredefinedCommand(std::string command)
+    bool Viewer::ExecutePredefinedCommand(std::string command, ZoomInputSource inputSource)
     {
-        return fCommandController.ExecutePredefinedCommand(command);
+        if (inputSource == ZoomInputSource::Command)
+            return fCommandController.ExecutePredefinedCommand(command);
+
+        CommandManager::CommandRequest request = fCommandController.GetCommandManager().GetCommandRequestGroup(command);
+        if (request.commandName.empty())
+            return false;
+        if (request.commandName == "cmd_zoom")
+        {
+            const char* source = inputSource == ZoomInputSource::Keyboard ? "keyboard" : "wheel";
+            request.args.args.push_back({"input", source});
+        }
+        return fCommandController.ExecuteCommand(request);
     }
 
     bool Viewer::ExecuteCommandInternal(const CommandRequestIntenal& requestInternal)
