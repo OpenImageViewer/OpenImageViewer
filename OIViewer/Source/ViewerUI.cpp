@@ -533,7 +533,12 @@ namespace OIV
                 fQuickBrowseDelay = static_cast<uint16_t>(action.integralValue);
                 break;
             case AppSettingsPolicy::ActionType::MouseWheelZoomSensitivity:
-                fWheelZoomSensitivity = action.floatValue;
+                fAdaptiveWheelZoom = AdaptiveMotion(ZoomAmountPerWheelStep * action.floatValue, ZoomAccelerationFactor,
+                                                    ZoomDecelerationFactor);
+                break;
+            case AppSettingsPolicy::ActionType::KeyboardZoomSensitivity:
+                fAdaptiveKeyboardZoom = AdaptiveMotion(ZoomAmountPerWheelStep * action.floatValue,
+                                                       ZoomAccelerationFactor, ZoomDecelerationFactor);
                 break;
             case AppSettingsPolicy::ActionType::ThumbnailPadding:
                 fThumbnailPadding = static_cast<size_t>(action.integralValue);

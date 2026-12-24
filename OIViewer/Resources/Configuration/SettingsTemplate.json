@@ -48,7 +48,17 @@
           "type": "number",
           "id": "input/wheelzoomsensitivity",
           "label": "Wheel zoom sensitivity (%)",
-          "description": "Scales image zoom from mouse wheel input equally for Windows raw input, LWS events, and Wayland.",
+          "description": "Scales image zoom from mouse wheel input. Keyboard zoom has a separate sensitivity.",
+          "default": 100,
+          "step": 5,
+          "min": 10,
+          "max": 400
+        },
+        {
+          "type": "number",
+          "id": "input/keyboardzoomsensitivity",
+          "label": "Keyboard zoom sensitivity (%)",
+          "description": "Scales the keyboard Zoom In and Zoom Out actions. Mouse wheel input has a separate sensitivity; untagged cmd_zoom requests keep the standard zoom step.",
           "default": 100,
           "step": 5,
           "min": 10,

@@ -12,12 +12,22 @@
 
 namespace OIV
 {
+    enum class ZoomInputSource
+    {
+        Command,
+        Keyboard,
+        MouseWheel
+    };
+
     struct ZoomCommand
     {
         // cmd_zoom val is measured in steps, with 1.0 corresponding to one wheel detent.
-        double steps    = 0.0;
-        int32_t centerX = -1;
-        int32_t centerY = -1;
+        // Optional input=keyboard or input=wheel selects that source's sensitivity and adaptive history.
+        // Untagged commands use the standard zoom step and their own adaptive history.
+        double steps                = 0.0;
+        int32_t centerX             = -1;
+        int32_t centerY             = -1;
+        ZoomInputSource inputSource = ZoomInputSource::Command;
     };
 
     enum class PanDirection
