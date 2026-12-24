@@ -40,6 +40,7 @@
 #include <OIVAppCore/SelectionRect.h>
 #include <OIVAppCore/SlideshowPolicy.h>
 #include <OIVAppCore/ViewerPresentationPolicy.h>
+#include <OIVAppCore/ViewCommandPolicy.h>
 #include <OIVShared/ViewTransformController.h>
 
 #include "UI/MessageManager.h"
@@ -151,7 +152,8 @@ namespace OIV
         void SetDeferSwapChainResize(bool defer) { fDeferSwapChainResize = defer; }
         bool IsImageOpen() const;
         bool LoadFile(LLUtils::native_string_type filePath, IMCodec::PluginTraverseMode loaderFlags);
-        bool ExecutePredefinedCommand(std::string command);
+        bool ExecutePredefinedCommand(std::string command,
+                                      ZoomInputSource inputSource = ZoomInputSource::Command);
         OperationResult CopyVisibleToClipBoard();
         void Stop();
         // Explicit callers can finish post-init before the standalone first-show deferral expires.
@@ -198,6 +200,9 @@ namespace OIV
 #pragma region platform event handling
         bool handleKeyInput(const LWS::AnyEvent& eventData);
         std::intptr_t ClientWindwMessage(const LWS::AnyEvent& eventData);
+#ifdef LWS_HAS_WIN32_BACKEND
+        bool HandleMouseWheel(const LWS::EventMouseWheel& wheel, bool allowWhenRawInputActive);
+#endif
         void SetAppActive(bool active);
         bool GetAppActive() const;
 
@@ -295,7 +300,7 @@ namespace OIV
         void Pan(const LLUtils::PointF64& panAmount);
         // One wheel step is one logical detent. Fractional steps are supported.
         void Zoom(double wheelSteps, int zoomX = -1, int zoomY = -1);
-        void ZoomInternal(double steps, int zoomX, int zoomY);
+        void ZoomInternal(double steps, int zoomX, int zoomY, AdaptiveMotion* motion = nullptr);
         void FitToClientAreaAndCenter();
         LLUtils::PointF64 GetImageSize(ImageSizeType type);
         void SetImageSpaceSelection(const LLUtils::RectI32& rect);
@@ -397,8 +402,11 @@ namespace OIV
         // Input acceleration and idle refinement are reset when a new surface attaches.
         bool fIsResamplingEnabled                      = false;
         static constexpr double ZoomAmountPerWheelStep = 0.2;
-        double fWheelZoomSensitivity                   = 1.0;
-        AdaptiveMotion fAdaptiveZoom{ZoomAmountPerWheelStep, 0.6, 1.0};
+        static constexpr double ZoomAccelerationFactor = 0.6;
+        static constexpr double ZoomDecelerationFactor = 1.0;
+        // Wheel and keyboard input have independent adaptive motion so their bursts cannot cross-accelerate.
+        AdaptiveMotion fAdaptiveKeyboardZoom{ZoomAmountPerWheelStep, ZoomAccelerationFactor, ZoomDecelerationFactor};
+        AdaptiveMotion fAdaptiveWheelZoom{ZoomAmountPerWheelStep, ZoomAccelerationFactor, ZoomDecelerationFactor};
         AdaptiveMotion fAdaptivePanLeftRight = AdaptiveMotion(1.6, 1.0, 5.2);
         AdaptiveMotion fAdaptivePanUpDown    = AdaptiveMotion(1.6, 1.0, 5.2);
 

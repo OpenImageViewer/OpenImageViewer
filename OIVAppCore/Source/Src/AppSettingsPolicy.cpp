@@ -147,6 +147,12 @@ namespace OIV
                 return {ActionType::MouseWheelZoomSensitivity, *percent / 100.0};
             return {};
         }
+        if (key == LLUTILS_TEXT("input/keyboardzoomsensitivity"))
+        {
+            if (const auto percent = ParseFiniteFloat(value); percent && *percent >= 10.0 && *percent <= 400.0)
+                return {ActionType::KeyboardZoomSensitivity, *percent / 100.0};
+            return {};
+        }
         if (key == LLUTILS_TEXT("viewsettings/thumbnailpadding"))
         {
             const auto count = ParseIntegral(value);
