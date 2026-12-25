@@ -27,13 +27,15 @@ env:
 jobs:
   build-package:
     name: Build ${{ matrix.platform }} release package
-    # Manual runs bypass CI validation; automatic runs require a successful push build on the release branch.
+    # Manual runs bypass CI validation; automatic runs require a successful push build.
+    # Keep the branch restriction documented but disabled so successful push builds from any branch can publish snapshots.
+    # Manual official-release dispatches already bypass this automatic-run branch check.
+    # Previous restriction: github.event.workflow_run.head_branch == (vars.SNAPSHOT_RELEASE_BRANCH || 'master')
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
         github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_branch == (vars.SNAPSHOT_RELEASE_BRANCH || 'master')
+        github.event.workflow_run.conclusion == 'success'
       )
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
