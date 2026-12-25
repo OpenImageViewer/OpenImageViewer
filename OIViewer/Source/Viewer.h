@@ -153,7 +153,7 @@ namespace OIV
         bool IsImageOpen() const;
         bool LoadFile(LLUtils::native_string_type filePath, IMCodec::PluginTraverseMode loaderFlags);
         bool ExecutePredefinedCommand(std::string command,
-                                      ZoomInputSource inputSource = ZoomInputSource::Command);
+                                      CommandInputSource inputSource = CommandInputSource::Command);
         OperationResult CopyVisibleToClipBoard();
         void Stop();
         // Explicit callers can finish post-init before the standalone first-show deferral expires.
@@ -400,15 +400,27 @@ namespace OIV
         ViewerSession& fSession;
         std::unique_ptr<ImageEncodeSettingsController> fImageEncodeSettings;
         // Input acceleration and idle refinement are reset when a new surface attaches.
-        bool fIsResamplingEnabled                      = false;
-        static constexpr double ZoomAmountPerWheelStep = 0.2;
-        static constexpr double ZoomAccelerationFactor = 0.6;
-        static constexpr double ZoomDecelerationFactor = 1.0;
+        bool fIsResamplingEnabled                               = false;
+        static constexpr double ZoomAmountPerWheelStep          = 0.2;
+        static constexpr double ZoomAccelerationFactor          = 0.6;
+        static constexpr double ZoomDecelerationFactor          = 1.0;
+        static constexpr double DefaultKeyboardZoomBaseStep     = 0.5;
+        static constexpr double DefaultKeyboardZoomAcceleration = 0.16;
+        static constexpr double DefaultKeyboardZoomDeceleration = 9.0;
+        static constexpr double DefaultKeyboardPanBaseStep      = 10.0;
+        static constexpr double DefaultKeyboardPanAcceleration  = 0.02;
+        static constexpr double DefaultKeyboardPanDeceleration  = 40.0;
+        bool fInvertKeyboardPanning                             = false;
         // Wheel and keyboard input have independent adaptive motion so their bursts cannot cross-accelerate.
-        AdaptiveMotion fAdaptiveKeyboardZoom{ZoomAmountPerWheelStep, ZoomAccelerationFactor, ZoomDecelerationFactor};
+        AdaptiveMotion fAdaptiveKeyboardZoom{DefaultKeyboardZoomBaseStep, DefaultKeyboardZoomAcceleration,
+                                             DefaultKeyboardZoomDeceleration};
         AdaptiveMotion fAdaptiveWheelZoom{ZoomAmountPerWheelStep, ZoomAccelerationFactor, ZoomDecelerationFactor};
         AdaptiveMotion fAdaptivePanLeftRight = AdaptiveMotion(1.6, 1.0, 5.2);
         AdaptiveMotion fAdaptivePanUpDown    = AdaptiveMotion(1.6, 1.0, 5.2);
+        AdaptiveMotion fAdaptiveKeyboardPanLeftRight{DefaultKeyboardPanBaseStep, DefaultKeyboardPanAcceleration,
+                                                     DefaultKeyboardPanDeceleration};
+        AdaptiveMotion fAdaptiveKeyboardPanUpDown{DefaultKeyboardPanBaseStep, DefaultKeyboardPanAcceleration,
+                                                  DefaultKeyboardPanDeceleration};
 
         const std::filesystem::path fResources;
         const std::filesystem::path fSettingsFile;

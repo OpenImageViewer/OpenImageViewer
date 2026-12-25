@@ -22,17 +22,10 @@ namespace OIV
         return bottom - top;
     }
 
-    ZoomCommand ViewCommandPolicy::ParseZoom(const CommandManager::CommandArgs& args)
+    ZoomCommand ViewCommandPolicy::ParseZoom(const CommandManager::CommandArgs& args, CommandInputSource inputSource)
     {
         const std::string cx = args.GetArgValue("cx");
         const std::string cy = args.GetArgValue("cy");
-        const std::string input = args.GetArgValue("input");
-        ZoomInputSource inputSource = ZoomInputSource::Command;
-        if (input == "keyboard")
-            inputSource = ZoomInputSource::Keyboard;
-        else if (input == "wheel")
-            inputSource = ZoomInputSource::MouseWheel;
-
         return ZoomCommand{std::atof(args.GetArgValue("val").c_str()), cx.empty() ? -1 : std::atoi(cx.c_str()),
                            cy.empty() ? -1 : std::atoi(cy.c_str()), inputSource};
     }
@@ -45,7 +38,7 @@ namespace OIV
         return stream.str();
     }
 
-    PanCommand ViewCommandPolicy::ParsePan(const CommandManager::CommandArgs& args)
+    PanCommand ViewCommandPolicy::ParsePan(const CommandManager::CommandArgs& args, CommandInputSource inputSource)
     {
         PanCommand command;
         const std::string direction = args.GetArgValue("direction");
@@ -59,8 +52,36 @@ namespace OIV
         else if (direction == "right")
             command.direction = PanDirection::Right;
 
-        command.amount = std::atof(args.GetArgValue("amount").c_str());
+        command.amount      = std::atof(args.GetArgValue("amount").c_str());
+        command.inputSource = inputSource;
         return command;
+    }
+
+    double ViewCommandPolicy::ResolvePanOffsetAmount(const PanCommand& command, bool invertKeyboardPanning)
+    {
+        double amount = command.amount;
+        switch (command.direction)
+        {
+            case PanDirection::Up:
+            case PanDirection::Left:
+                break;
+            case PanDirection::Down:
+            case PanDirection::Right:
+                amount = -amount;
+                break;
+            case PanDirection::None:
+                amount = 0.0;
+                break;
+        }
+        if (command.inputSource == CommandInputSource::Keyboard && invertKeyboardPanning)
+            amount = -amount;
+        return amount;
+    }
+
+    bool ViewCommandPolicy::IsRepeatableKeyboardCommand(const std::string& commandGroup)
+    {
+        return commandGroup == "PanUp" || commandGroup == "PanDown" || commandGroup == "PanLeft" ||
+               commandGroup == "PanRight" || commandGroup == "ZoomIn" || commandGroup == "ZoomOut";
     }
 
     LLUtils::native_string_type ViewCommandPolicy::FormatPanResult(const std::string& displayName, double amount)

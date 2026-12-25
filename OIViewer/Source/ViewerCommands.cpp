@@ -55,17 +55,17 @@ namespace OIV
     {
         if (IsImageOpen())
         {
-            const ZoomCommand command = ViewCommandPolicy::ParseZoom(request.args);
-            AdaptiveMotion* motion = nullptr;
+            const ZoomCommand command = ViewCommandPolicy::ParseZoom(request.args, request.inputSource);
+            AdaptiveMotion* motion    = nullptr;
             switch (command.inputSource)
             {
-                case ZoomInputSource::Keyboard:
+                case CommandInputSource::Keyboard:
                     motion = &fAdaptiveKeyboardZoom;
                     break;
-                case ZoomInputSource::MouseWheel:
+                case CommandInputSource::MouseWheel:
                     motion = &fAdaptiveWheelZoom;
                     break;
-                case ZoomInputSource::Command:
+                case CommandInputSource::Command:
                     break;
             }
             ZoomInternal(command.steps, command.centerX, command.centerY, motion);
@@ -697,21 +697,21 @@ namespace OIV
 
     void Viewer::CMD_Pan(const CommandManager::CommandRequest& request, CommandManager::CommandResult& result)
     {
-        const PanCommand command = ViewCommandPolicy::ParsePan(request.args);
+        const PanCommand command         = ViewCommandPolicy::ParsePan(request.args, request.inputSource);
+        const double amount              = ViewCommandPolicy::ResolvePanOffsetAmount(command, fInvertKeyboardPanning);
+        const bool keyboardInput         = command.inputSource == CommandInputSource::Keyboard;
+        AdaptiveMotion& horizontalMotion = keyboardInput ? fAdaptiveKeyboardPanLeftRight : fAdaptivePanLeftRight;
+        AdaptiveMotion& verticalMotion   = keyboardInput ? fAdaptiveKeyboardPanUpDown : fAdaptivePanUpDown;
 
         switch (command.direction)
         {
             case PanDirection::Up:
-                Pan(LLUtils::PointF64(0, fAdaptivePanUpDown.Add(command.amount)));
-                break;
             case PanDirection::Down:
-                Pan(LLUtils::PointF64(0, fAdaptivePanUpDown.Add(-command.amount)));
+                Pan(LLUtils::PointF64(0, verticalMotion.Add(amount)));
                 break;
             case PanDirection::Left:
-                Pan(LLUtils::PointF64(fAdaptivePanLeftRight.Add(command.amount), 0));
-                break;
             case PanDirection::Right:
-                Pan(LLUtils::PointF64(fAdaptivePanLeftRight.Add(-command.amount), 0));
+                Pan(LLUtils::PointF64(horizontalMotion.Add(amount), 0));
                 break;
             case PanDirection::None:
                 break;
@@ -911,19 +911,15 @@ namespace OIV
         fCommandController.AddCommandCallbacks(registrations);
     }
 
-    bool Viewer::ExecutePredefinedCommand(std::string command, ZoomInputSource inputSource)
+    bool Viewer::ExecutePredefinedCommand(std::string command, CommandInputSource inputSource)
     {
-        if (inputSource == ZoomInputSource::Command)
+        if (inputSource == CommandInputSource::Command)
             return fCommandController.ExecutePredefinedCommand(command);
 
         CommandManager::CommandRequest request = fCommandController.GetCommandManager().GetCommandRequestGroup(command);
         if (request.commandName.empty())
             return false;
-        if (request.commandName == "cmd_zoom")
-        {
-            const char* source = inputSource == ZoomInputSource::Keyboard ? "keyboard" : "wheel";
-            request.args.args.push_back({"input", source});
-        }
+        request.inputSource = inputSource;
         return fCommandController.ExecuteCommand(request);
     }
 

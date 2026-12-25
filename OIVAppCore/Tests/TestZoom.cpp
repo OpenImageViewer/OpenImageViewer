@@ -36,6 +36,21 @@ TEST_CASE("Zoom steps preserve acceleration across wheel and keyboard input", "[
     }
 }
 
+TEST_CASE("Keyboard zoom and pan continue moving across key repeats", "[AppCore][Zoom][pan]")
+{
+    double elapsedSeconds = 0.0;
+    OIV::AdaptiveMotion keyboardZoom(0.5, 0.16, 9.0, [&]() { return elapsedSeconds; });
+    OIV::AdaptiveMotion keyboardPan(10.0, 0.02, 40.0, [&]() { return elapsedSeconds; });
+    for (int repeat = 0; repeat < 5; ++repeat)
+    {
+        elapsedSeconds        = repeat == 0 ? 0.0 : 0.06;
+        const double zoomStep = keyboardZoom.Add(0.5);
+        const double panStep  = keyboardPan.Add(1.0);
+        REQUIRE(zoomStep > 0.0);
+        REQUIRE(panStep > 0.0);
+    }
+}
+
 TEST_CASE("Relative zoom snaps an approaching accelerated target to original size", "[AppCore][Zoom]")
 {
     const auto [currentScale, amount] = GENERATE(table<double, double>({

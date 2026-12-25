@@ -12,22 +12,15 @@
 
 namespace OIV
 {
-    enum class ZoomInputSource
-    {
-        Command,
-        Keyboard,
-        MouseWheel
-    };
-
     struct ZoomCommand
     {
         // cmd_zoom val is measured in steps, with 1.0 corresponding to one wheel detent.
-        // Optional input=keyboard or input=wheel selects that source's sensitivity and adaptive history.
-        // Untagged commands use the standard zoom step and their own adaptive history.
-        double steps                = 0.0;
-        int32_t centerX             = -1;
-        int32_t centerY             = -1;
-        ZoomInputSource inputSource = ZoomInputSource::Command;
+        // Only input-originated requests select keyboard or wheel sensitivity and adaptive history.
+        // Direct commands use the standard zoom step and do not accumulate adaptive state.
+        double steps                   = 0.0;
+        int32_t centerX                = -1;
+        int32_t centerY                = -1;
+        CommandInputSource inputSource = CommandInputSource::Command;
     };
 
     enum class PanDirection
@@ -41,8 +34,9 @@ namespace OIV
 
     struct PanCommand
     {
-        PanDirection direction = PanDirection::None;
-        double amount          = 0.0;
+        PanDirection direction         = PanDirection::None;
+        double amount                  = 0.0;
+        CommandInputSource inputSource = CommandInputSource::Command;
     };
 
     enum class PlacementAction
@@ -90,10 +84,15 @@ namespace OIV
     {
       public:
 
-        static ZoomCommand ParseZoom(const CommandManager::CommandArgs& args);
+        static ZoomCommand ParseZoom(const CommandManager::CommandArgs& args,
+                                     CommandInputSource inputSource = CommandInputSource::Command);
         static LLUtils::native_string_type FormatZoomResult(double scale);
 
-        static PanCommand ParsePan(const CommandManager::CommandArgs& args);
+        static PanCommand ParsePan(const CommandManager::CommandArgs& args,
+                                   CommandInputSource inputSource = CommandInputSource::Command);
+        // Positive amounts increase the image offset. Inversion applies only to keyboard-originated commands.
+        static double ResolvePanOffsetAmount(const PanCommand& command, bool invertKeyboardPanning);
+        static bool IsRepeatableKeyboardCommand(const std::string& commandGroup);
         static LLUtils::native_string_type FormatPanResult(const std::string& displayName, double amount);
 
         static PlacementAction ParsePlacement(const CommandManager::CommandArgs& args);

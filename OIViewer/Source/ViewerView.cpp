@@ -234,9 +234,9 @@ namespace OIV
             CommandManager::CommandRequest request;
             request.displayName = "Zoom";
             request.args        = CommandManager::CommandArgs::FromString(
-                "val=" + std::to_string(wheelSteps) + ";cx=" + std::to_string(zoomX) + ";cy=" +
-                std::to_string(zoomY) + ";input=wheel");
+                "val=" + std::to_string(wheelSteps) + ";cx=" + std::to_string(zoomX) + ";cy=" + std::to_string(zoomY));
             request.commandName = "cmd_zoom";
+            request.inputSource = CommandInputSource::MouseWheel;
             ExecuteCommand(request);
         }
     }
