@@ -228,11 +228,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "WLX packaging failed" }
           $runtime = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-Win32-[^-]+-[^-.]+\.7z$' })
           if ($runtime.Count -ne 1) { throw "Expected exactly one Windows runtime archive for WLX naming" }
-          # Reuse the runtime basename to keep release version, source hash and platform naming identical.
-          Copy-Item -LiteralPath "publish-wlx/OIViewer-wlx-x64.zip" -Destination (Join-Path $runtime[0].DirectoryName "$($runtime[0].BaseName)-WLX.zip")
+          # Keep WLX after the package version while preserving the source hash and platform naming.
+          $wlxBaseName = $runtime[0].BaseName -replace '^(OIV-\d+\.\d+\.\d+(?:\.\d+)?)-', '$1-WLX-'
+          Copy-Item -LiteralPath "publish-wlx/OIViewer-wlx-x64.zip" -Destination (Join-Path $runtime[0].DirectoryName "$wlxBaseName.zip")
           $symbols = @(Get-ChildItem -LiteralPath "publish-wlx/bin" -Recurse -File -Filter "*.pdb")
           if ($symbols.Count -eq 0) { throw "WLX build did not produce PDB symbol files" }
-          $symbolsArchive = Join-Path $runtime[0].DirectoryName "$($runtime[0].BaseName)-WLX-Symbols.7z"
+          $symbolsArchive = Join-Path $runtime[0].DirectoryName "$wlxBaseName-Symbols.7z"
           Import-Module ./scripts/OIV.Build.Helpers/OIV.Build.Helpers.psd1 -Force -DisableNameChecking
           $platformTools = Load-PlatformTools ./scripts
           $archiveToolDefinition = $platformTools.Windows.Tools | Where-Object { $_.Key -eq "ArchiveTool" } | Select-Object -First 1
