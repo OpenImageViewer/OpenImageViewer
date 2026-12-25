@@ -393,3 +393,4 @@ MUSL_BUILD.md
 
 # Void musl docker image (kept locally, not tracked)
 Dockerfile.void
+/.vscode
