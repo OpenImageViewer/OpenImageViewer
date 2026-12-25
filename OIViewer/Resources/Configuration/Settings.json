@@ -9,8 +9,9 @@
     "reloadsettingsfileifchanged": true
   },
   "input": {
-    "wheelzoomsensitivity": 100,
-    "keyboardzoomsensitivity": 100
+    "wheelzoomsensitivity": 100.0,
+    "keyboardzoomsensitivity": 100,
+    "invertkeyboardpanning": false
   },
   "filesystem": {
     "deletedfileremovalmode": "externally",

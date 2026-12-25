@@ -153,6 +153,8 @@ namespace OIV
                 return {ActionType::KeyboardZoomSensitivity, *percent / 100.0};
             return {};
         }
+        if (key == LLUTILS_TEXT("input/invertkeyboardpanning"))
+            return {ActionType::InvertKeyboardPanning, 0.0, 0, ParseBool(value)};
         if (key == LLUTILS_TEXT("viewsettings/thumbnailpadding"))
         {
             const auto count = ParseIntegral(value);

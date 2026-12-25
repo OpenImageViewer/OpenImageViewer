@@ -51,6 +51,7 @@ namespace OIV
             QuickBrowseDelay,
             MouseWheelZoomSensitivity,
             KeyboardZoomSensitivity,
+            InvertKeyboardPanning,
             ThumbnailPadding,
             ThumbnailCache,
             ThumbnailAlphaBlending,

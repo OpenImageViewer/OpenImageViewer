@@ -47,8 +47,6 @@ namespace OIV
             return true;
         }
 
-        if (keyEvent->repeat)
-            return false;
         const LinuxKeyModifiers modifiers{
             .control = fPlatform.IsKeyPressed(LWS::KeyCode::Control).value_or(false),
             .shift   = fPlatform.IsKeyPressed(LWS::KeyCode::Shift).value_or(false),
@@ -61,10 +59,13 @@ namespace OIV
 
         bool handled        = false;
         const auto commands = fRawInputState->keyBindings.Resolve(keyEvent->key, modifiers);
-        if (!commands.empty() && fWindow.MenuOwnsKeyboard())
+        if (!keyEvent->repeat && !commands.empty() && fWindow.MenuOwnsKeyboard())
             fWindow.RefreshMenu();
         for (const std::string& command : commands)
-            handled = ExecutePredefinedCommand(command, ZoomInputSource::Keyboard) || handled;
+        {
+            if (!keyEvent->repeat || ViewCommandPolicy::IsRepeatableKeyboardCommand(command))
+                handled = ExecutePredefinedCommand(command, CommandInputSource::Keyboard) || handled;
+        }
         return handled;
     }
 

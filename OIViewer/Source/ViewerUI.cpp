@@ -537,8 +537,11 @@ namespace OIV
                                                     ZoomDecelerationFactor);
                 break;
             case AppSettingsPolicy::ActionType::KeyboardZoomSensitivity:
-                fAdaptiveKeyboardZoom = AdaptiveMotion(ZoomAmountPerWheelStep * action.floatValue,
-                                                       ZoomAccelerationFactor, ZoomDecelerationFactor);
+                fAdaptiveKeyboardZoom = AdaptiveMotion(DefaultKeyboardZoomBaseStep * action.floatValue,
+                                                       DefaultKeyboardZoomAcceleration, DefaultKeyboardZoomDeceleration);
+                break;
+            case AppSettingsPolicy::ActionType::InvertKeyboardPanning:
+                fInvertKeyboardPanning = action.boolValue;
                 break;
             case AppSettingsPolicy::ActionType::ThumbnailPadding:
                 fThumbnailPadding = static_cast<size_t>(action.integralValue);
