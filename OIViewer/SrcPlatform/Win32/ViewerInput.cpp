@@ -148,16 +148,25 @@ namespace OIV
         if (!eventData.pressed)
             return false;
 
+        const bool repeat = (eventData.keyData & (1U << 30)) != 0;
+
         const LInput::KeyCombination keyCombination = LInput::KeyCombination::FromVirtualKey(eventData.virtualKey,
                                                                                              eventData.keyData);
         LInput::KeyBindings<RawInputState::BindingElement>::ConcreteBindingType bindings;
         const bool matched = keyBindings.GetBinding(keyCombination, bindings);
         if (matched)
         {
-            if (owner.fWindow.MenuOwnsKeyboard())
+            if (!repeat && owner.fWindow.MenuOwnsKeyboard())
                 owner.fWindow.RefreshMenu();
+            bool executed = false;
             for (const auto& binding : bindings)
-                owner.ExecutePredefinedCommand(binding.commandDescription, ZoomInputSource::Keyboard);
+            {
+                if (!repeat || ViewCommandPolicy::IsRepeatableKeyboardCommand(binding.commandDescription))
+                    executed = owner.ExecutePredefinedCommand(binding.commandDescription,
+                                                              CommandInputSource::Keyboard) ||
+                               executed;
+            }
+            return repeat ? executed : matched;
         }
         return matched;
     }
@@ -195,9 +204,11 @@ namespace OIV
                 consumedShortcutKeys.reset(key->virtualKey);
                 return 0;
             }
-            if (repeat && key->virtualKey < consumedShortcutKeys.size() &&
-                consumedShortcutKeys[key->virtualKey])
+            if (repeat && key->virtualKey < consumedShortcutKeys.size() && consumedShortcutKeys[key->virtualKey])
+            {
+                HandleKeyInput(*key);
                 return 0;
+            }
             const auto menuKey = key->virtualKey >= 'A' && key->virtualKey <= 'Z'
                                      ? static_cast<LWS::KeyCode>(std::to_underlying(LWS::KeyCode::A) + key->virtualKey -
                                                                  'A')
@@ -258,9 +269,9 @@ namespace OIV
                 }
                 return 0;
             }
-            if (repeat)
-                return std::nullopt;
             const bool handled = HandleKeyInput(*key);
+            if (repeat)
+                return handled ? std::optional<LRESULT>{0} : std::nullopt;
             if (handled && key->pressed && key->virtualKey < consumedShortcutKeys.size())
             {
                 consumedShortcutKeys.set(key->virtualKey);

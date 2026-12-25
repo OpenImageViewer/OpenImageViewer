@@ -11,6 +11,13 @@
 namespace OIV
 {
 
+    enum class CommandInputSource
+    {
+        Command,
+        Keyboard,
+        MouseWheel
+    };
+
     class CommandManager
     {
       public:
@@ -71,6 +78,7 @@ namespace OIV
             std::string displayName;
             std::string commandName;
             CommandArgs args;
+            CommandInputSource inputSource = CommandInputSource::Command;
         };
 
         using CommandCallback = std::function<void(const CommandRequest&, CommandResult&)>;

@@ -49,7 +49,7 @@
           "id": "input/wheelzoomsensitivity",
           "label": "Wheel zoom sensitivity (%)",
           "description": "Scales image zoom from mouse wheel input. Keyboard zoom has a separate sensitivity.",
-          "default": 100,
+          "default": 100.0,
           "step": 5,
           "min": 10,
           "max": 400
@@ -63,6 +63,13 @@
           "step": 5,
           "min": 10,
           "max": 400
+        },
+        {
+          "type": "checkbox",
+          "id": "input/invertkeyboardpanning",
+          "label": "Invert keyboard pan direction",
+          "description": "Reverse the direction of keyboard panning. When disabled, each arrow key moves the view in its named direction across the image.",
+          "default": false
         }
       ]
     },

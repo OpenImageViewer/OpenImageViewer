@@ -313,6 +313,13 @@ TEST_CASE("ViewCommandPolicy parses view command arguments", "[AppCore]")
     REQUIRE(zoom.centerX == 10);
     REQUIRE(zoom.centerY == 20);
 
+    const auto keyboardZoom = OIV::ViewCommandPolicy::ParseZoom(OIV::CommandManager::CommandArgs::FromString("val=0.5"),
+                                                                OIV::CommandInputSource::Keyboard);
+    REQUIRE(keyboardZoom.inputSource == OIV::CommandInputSource::Keyboard);
+    const auto untrustedZoomSource = OIV::ViewCommandPolicy::ParseZoom(
+        OIV::CommandManager::CommandArgs::FromString("val=0.5;input=keyboard"));
+    REQUIRE(untrustedZoomSource.inputSource == OIV::CommandInputSource::Command);
+
     const auto centeredZoom = OIV::ViewCommandPolicy::ParseZoom(
         OIV::CommandManager::CommandArgs::FromString("val=0.5"));
     REQUIRE(centeredZoom.centerX == -1);
@@ -322,6 +329,16 @@ TEST_CASE("ViewCommandPolicy parses view command arguments", "[AppCore]")
         OIV::CommandManager::CommandArgs::FromString("direction=left;amount=32"));
     REQUIRE(pan.direction == OIV::PanDirection::Left);
     REQUIRE(pan.amount == Catch::Approx(32.0));
+    REQUIRE(pan.inputSource == OIV::CommandInputSource::Command);
+
+    const auto keyboardPan = OIV::ViewCommandPolicy::ParsePan(OIV::CommandManager::CommandArgs::FromString(
+                                                                  "direction=up;amount=1;input=keyboard"),
+                                                              OIV::CommandInputSource::Keyboard);
+    REQUIRE(keyboardPan.direction == OIV::PanDirection::Up);
+    REQUIRE(keyboardPan.inputSource == OIV::CommandInputSource::Keyboard);
+    const auto untrustedPanSource = OIV::ViewCommandPolicy::ParsePan(
+        OIV::CommandManager::CommandArgs::FromString("direction=up;amount=1;input=keyboard"));
+    REQUIRE(untrustedPanSource.inputSource == OIV::CommandInputSource::Command);
 
     REQUIRE(OIV::ViewCommandPolicy::ParsePlacement(OIV::CommandManager::CommandArgs::FromString("cmd=fitToScreen")) ==
             OIV::PlacementAction::FitToScreen);
@@ -331,6 +348,37 @@ TEST_CASE("ViewCommandPolicy parses view command arguments", "[AppCore]")
     REQUIRE(OIV::ViewCommandPolicy::FormatZoomResult(1.25) ==
             LLUTILS_TEXT("<textcolor=#ff8930>Zoom <textcolor=#7672ff>(125.00%)"));
     REQUIRE(OIV::ViewCommandPolicy::FormatPlacementResult("Center") == LLUTILS_TEXT("<textcolor=#00ff00>Center"));
+}
+
+TEST_CASE("Keyboard pan inversion affects keyboard commands only", "[AppCore][pan]")
+{
+    const auto invertAction = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("input/invertkeyboardpanning"),
+                                                                  LLUTILS_TEXT("true"));
+    const auto normalAction = OIV::AppSettingsPolicy::ParseAction(LLUTILS_TEXT("input/invertkeyboardpanning"),
+                                                                  LLUTILS_TEXT("false"));
+    REQUIRE(invertAction.type == OIV::AppSettingsPolicy::ActionType::InvertKeyboardPanning);
+    REQUIRE(normalAction.type == OIV::AppSettingsPolicy::ActionType::InvertKeyboardPanning);
+    REQUIRE(invertAction.boolValue);
+    REQUIRE_FALSE(normalAction.boolValue);
+
+    const auto keyboardRight = OIV::ViewCommandPolicy::ParsePan(
+        OIV::CommandManager::CommandArgs::FromString("direction=right;amount=1"), OIV::CommandInputSource::Keyboard);
+    const auto commandRight = OIV::ViewCommandPolicy::ParsePan(
+        OIV::CommandManager::CommandArgs::FromString("direction=right;amount=1"));
+    const auto keyboardUp = OIV::ViewCommandPolicy::ParsePan(
+        OIV::CommandManager::CommandArgs::FromString("direction=up;amount=1"), OIV::CommandInputSource::Keyboard);
+
+    CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(keyboardRight, invertAction.boolValue) == Catch::Approx(1.0));
+    CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(keyboardRight, normalAction.boolValue) == Catch::Approx(-1.0));
+    CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(commandRight, invertAction.boolValue) == Catch::Approx(-1.0));
+    CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(keyboardUp, invertAction.boolValue) == Catch::Approx(-1.0));
+    CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(keyboardUp, normalAction.boolValue) == Catch::Approx(1.0));
+
+    for (const auto* command : {"PanUp", "PanDown", "PanLeft", "PanRight"})
+        CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand(command));
+    CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ZoomIn"));
+    CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ZoomOut"));
+    CHECK_FALSE(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ToggleGrid"));
 }
 
 TEST_CASE("CommandArgs ignores malformed properties", "[AppCore]")
