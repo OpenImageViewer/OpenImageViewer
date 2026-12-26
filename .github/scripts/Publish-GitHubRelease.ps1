@@ -56,9 +56,9 @@ function Get-ReleasePackageSet {
     )
 
     $symbolsPattern = '-Symbols(?:\.[^.]+)+$'
-    $wlxPattern = '-Win32-[^-]+-[^-.]+-WLX\.zip$'
-    $windowsWlxSymbolsPattern = '-Win32-[^-]+-[^-.]+-WLX-Symbols\.7z$'
-    $windowsSymbolsPattern = '-Win32-[^-]+-[^-.]+-Symbols\.7z$'
+    $wlxPattern = '-WLX-(?:[0-9a-f]+-)?Win32-[^-]+-[^-.]+\.zip$'
+    $windowsWlxSymbolsPattern = '-WLX-(?:[0-9a-f]+-)?Win32-[^-]+-[^-.]+-Symbols\.7z$'
+    $windowsSymbolsPattern = '^(?!.*-WLX-).*?-Win32-[^-]+-[^-.]+-Symbols\.7z$'
     $linuxGlibcSymbolsPattern = '-linux-[^-]+-glibc-[^-]+-Symbols\.7z$'
     $linuxMuslSymbolsPattern = '-linux-[^-]+-musl-GCC-Symbols\.7z$'
     $archives = @(Get-ChildItem -LiteralPath $Directory -Recurse -File | Where-Object { $_.Name -match '^OIV-.+(?:\.[^.]+)+$' })
@@ -82,7 +82,7 @@ function Get-ReleasePackageSet {
     $titlePattern = if ($OfficialRelease) {
         '^(?<title>OIV-\d+\.\d+\.\d+)-.+(?:\.[^.]+)+$'
     } else {
-        '^(?<title>OIV-\d+\.\d+\.\d+\.\d+)-[0-9a-f]+-.+(?:\.[^.]+)+$'
+        '^(?<title>OIV-\d+\.\d+\.\d+\.\d+)-(?:WLX-)?[0-9a-f]+-.+(?:\.[^.]+)+$'
     }
     $title = $null
     foreach ($group in $groups.GetEnumerator()) {

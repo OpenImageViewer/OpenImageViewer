@@ -260,6 +260,7 @@ Describe "Release package selection" {
 
     function New-TestPackageSet {
         param([string]$Version)
+        $wlxVersion = $Version -replace '^(\d+\.\d+\.\d+(?:\.\d+)?)(?=-|$)', '$1-WLX'
         $names = @(
             "OIV-$Version-Win32-x64-LLVM.7z",
             "OIV-$Version-linux-x64-glibc-LLVM.7z",
@@ -267,8 +268,8 @@ Describe "Release package selection" {
             "OIV-$Version-Win32-x64-LLVM-Symbols.7z",
             "OIV-$Version-linux-x64-glibc-LLVM-Symbols.7z",
             "OIV-$Version-linux-x64-musl-GCC-Symbols.7z",
-            "OIV-$Version-Win32-x64-LLVM-WLX-Symbols.7z",
-            "OIV-$Version-Win32-x64-LLVM-WLX.zip"
+            "OIV-$wlxVersion-Win32-x64-LLVM-Symbols.7z",
+            "OIV-$wlxVersion-Win32-x64-LLVM.zip"
         )
         foreach ($name in $names) {
             New-Item -ItemType File -Path (Join-Path $directory $name) | Out-Null
@@ -282,14 +283,14 @@ Describe "Release package selection" {
         $packages.ReleaseTag | Should Be "OIV-1.2.3"
         $packages.Prerelease | Should Be $false
         Split-Path $packages.WindowsRuntimeArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM.7z"
-        Split-Path $packages.WindowsWlxArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-WLX.zip"
+        Split-Path $packages.WindowsWlxArchivePath -Leaf | Should Be "OIV-1.2.3-WLX-Win32-x64-LLVM.zip"
         $packages.WindowsRuntimeArchivePath | Should Not Be $packages.WindowsWlxArchivePath
         Split-Path $packages.LinuxGlibcArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc-LLVM.7z"
         Split-Path $packages.LinuxMuslArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl-GCC.7z"
         Split-Path $packages.WindowsSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-Symbols.7z"
         Split-Path $packages.LinuxGlibcSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc-LLVM-Symbols.7z"
         Split-Path $packages.LinuxMuslSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl-GCC-Symbols.7z"
-        Split-Path $packages.WindowsWlxSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-WLX-Symbols.7z"
+        Split-Path $packages.WindowsWlxSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-WLX-Win32-x64-LLVM-Symbols.7z"
     }
 
     It "keeps snapshot version and rolling tag behavior" {
@@ -302,25 +303,25 @@ Describe "Release package selection" {
 
     It "rejects a missing WLX package" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Win32-x64-LLVM-WLX.zip")
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-LLVM.zip")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX archive, found 0"
     }
 
     It "rejects a missing WLX symbols package" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Win32-x64-LLVM-WLX-Symbols.7z")
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-LLVM-Symbols.7z")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX symbols archive, found 0"
     }
 
     It "rejects duplicate WLX packages" {
         New-TestPackageSet "1.2.3"
-        New-Item -ItemType File -Path (Join-Path $directory "OIV-1.2.3-Win32-x64-VC-WLX.zip") | Out-Null
+        New-Item -ItemType File -Path (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-VC.zip") | Out-Null
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX archive, found 2"
     }
 
     It "rejects mismatched WLX versions" {
         New-TestPackageSet "1.2.3"
-        Rename-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Win32-x64-LLVM-WLX.zip") -NewName "OIV-1.2.4-Win32-x64-LLVM-WLX.zip"
+        Rename-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-LLVM.zip") -NewName "OIV-1.2.4-WLX-Win32-x64-LLVM.zip"
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "versions do not match"
     }
 
