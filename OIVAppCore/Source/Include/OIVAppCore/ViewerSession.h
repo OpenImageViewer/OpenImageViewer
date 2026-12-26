@@ -41,6 +41,7 @@ namespace OIV
 
     class Viewer;
     struct ViewerInitialFolderIndexTestAccess;
+    struct ViewerKeyboardRoutingTestAccess;
     // One independent presentation on its owning UI thread. CPU pixels, view choices, and image-space selection
     // survive surface replacement. Native gestures, timers, GPU registrations, and windows do not live here.
     // ImageState is the sole owner of zoom, offset, source generations, and processing caches.
@@ -112,6 +113,7 @@ namespace OIV
         // as public API or adding one forwarding interface per setting.
         friend class Viewer;
         friend struct ViewerInitialFolderIndexTestAccess;
+        friend struct ViewerKeyboardRoutingTestAccess;
         void ScheduleCompletions();
         void StartInitialFolderIndex(LLUtils::native_string_type file, LLUtils::native_string_type folder);
         std::unique_ptr<IFileWatcher> fOwnedWatcher;
