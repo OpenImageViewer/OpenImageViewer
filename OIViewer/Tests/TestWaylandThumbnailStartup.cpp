@@ -36,6 +36,21 @@ namespace OIV
 {
     struct ViewerInitialFolderIndexTestAccess
     {
+        static bool PressKey(Viewer& viewer, LWS::KeyCode key, bool repeat)
+        {
+            return viewer.HandleMessages(LWS::EventKeyDown{key, repeat});
+        }
+
+        static void ClickCanvas(Viewer& viewer)
+        {
+            viewer.HandleClientWindowMessages(LWS::EventMouseButton{.button = LWS::MouseButton::Left,
+                                                                   .pressed = true});
+            viewer.HandleClientWindowMessages(LWS::EventMouseButton{.button = LWS::MouseButton::Left,
+                                                                   .pressed = false});
+        }
+
+        static double Speed(const Viewer& viewer) { return viewer.fSession.fSequencerPolicy.GetSpeed(); }
+
         static void OpenThumbnailPopout(Viewer& viewer) { viewer.OpenThumbnailPopout(); }
 
         static ThumbnailControl* PopoutThumbnails(Viewer& viewer) { return viewer.fThumbnailPopoutControl; }
@@ -256,6 +271,62 @@ TEST_CASE("Wayland thumbnails preview a single opened file and watcher additions
         CHECK_FALSE(timedOut);
 
         CHECK_FALSE(OIV::ViewerInitialFolderIndexTestAccess::DefersObsoleteScanDuringResize(viewer));
+    }
+    CHECK(platform.Shutdown() == LWS::Result::Success);
+}
+TEST_CASE("Wayland canvas click restores image shortcuts after panel focus",
+          "[oiviewer][wayland][integration][keyboard]")
+{
+    if (!std::getenv("OIV_RUN_WAYLAND_INTEGRATION_TESTS") ||
+        !std::getenv("WAYLAND_DISPLAY") || !std::getenv("XDG_RUNTIME_DIR"))
+        SKIP("A Wayland session with integration tests enabled is required");
+
+    LWS::PlatformContext platform;
+    REQUIRE(platform.Init({.backend = LWS::BackendId::Wayland}) == LWS::Result::Success);
+    TemporaryProfile profile;
+    const OIV::UserDirectories directories{.config = profile.path / "config",
+                                           .state = profile.path / "state",
+                                           .cache = profile.path / "cache"};
+    const auto configuration = std::filesystem::path(OIV_TEST_CONFIGURATION_DIR);
+    REQUIRE(std::filesystem::exists(directories.InitializeSettings(configuration / "Settings.json")));
+    const auto fixtures = std::filesystem::path(OIV_TEST_SOURCE_DIR).parent_path() /
+                          "External/ImageCodec/External/FreeImageRe/TestAPI";
+    OIV::ViewerSession session;
+    {
+        OIV::Viewer viewer(platform, session, directories, OIV::ResolveViewerResources(directories), {});
+        viewer.Init((fixtures / "mpages.tif").native(), {.renderer = OIV::RendererType::OpenGL},
+                    {.clientSize = {800, 600}, .visible = true});
+        viewer.CompleteInitialization();
+        using Access = OIV::ViewerInitialFolderIndexTestAccess;
+        auto& window = viewer.GetWindow();
+        window.SetShowImageControl(true);
+        auto& sidebar = window.GetImageControl();
+        REQUIRE(sidebar.Host()->Focus(&sidebar));
+        auto& images = sidebar.GetImageList();
+        REQUIRE(images.GetNumberOfElements() > 2);
+        images.SetSelected(0);
+        CHECK_FALSE(Access::PressKey(viewer, LWS::KeyCode::Down, false));
+        Access::ClickCanvas(viewer);
+        CHECK_FALSE(sidebar.Host()->HasFocusWithin(sidebar));
+        REQUIRE(Access::PressKey(viewer, LWS::KeyCode::Down, false));
+        CHECK(images.GetSelected() == 1);
+        REQUIRE(Access::PressKey(viewer, LWS::KeyCode::Down, true));
+        CHECK(images.GetSelected() == 2);
+
+        REQUIRE(viewer.LoadFile((fixtures / "sample.gif").native(), IMCodec::PluginTraverseMode::AnyPlugin));
+        window.SetShowThumbnailControl(true);
+        auto& thumbnails = window.GetThumbnailControl();
+        REQUIRE(thumbnails.Host()->Focus(&thumbnails));
+        const double initialSpeed = Access::Speed(viewer);
+        CHECK_FALSE(Access::PressKey(viewer, LWS::KeyCode::Up, false));
+        CHECK(Access::Speed(viewer) == initialSpeed);
+        Access::ClickCanvas(viewer);
+        CHECK_FALSE(thumbnails.Host()->HasFocusWithin(thumbnails));
+        REQUIRE(Access::PressKey(viewer, LWS::KeyCode::Up, false));
+        const double pressedSpeed = Access::Speed(viewer);
+        CHECK(pressedSpeed > initialSpeed);
+        REQUIRE(Access::PressKey(viewer, LWS::KeyCode::Up, true));
+        CHECK(Access::Speed(viewer) > pressedSpeed);
     }
     CHECK(platform.Shutdown() == LWS::Result::Success);
 }
