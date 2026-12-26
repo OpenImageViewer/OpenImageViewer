@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OIViewer
+Comment=ImageViewer with a powerful image viewer and image browser
+Exec=OIViewer %f
+Icon=org.openimageviewer.OIViewer
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=image;viewer;photo;image viewer;
+StartupNotify=true
+SingleMainWindow=true
+MimeType=image/png;image/jpeg;image/gif;image/bmp;image/tiff;image/webp;image/svg+xml;image/x-icon;image/dds;image/psd;image/j2k;image/jxl;image/avif;image/heic;image/apng;image/vnd.djvu;image/x-miff;image/vnd.wap.wbmp;

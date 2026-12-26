@@ -74,7 +74,7 @@ jobs:
         if: matrix.platform == 'Linux'
         run: |
           # Pin the installer so release toolchain setup changes only through review.
-          curl --proto '=https' --tlsv1.2 -fsSLo llvm.sh https://raw.githubusercontent.com/opencollab/llvm-jenkins.debian.net/c5ecff7c7208c8b5225e1f6e6ae6f2539e1d31ea/llvm.sh
+          curl --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --retry-delay 2 -fsSLo llvm.sh https://raw.githubusercontent.com/opencollab/llvm-jenkins.debian.net/c5ecff7c7208c8b5225e1f6e6ae6f2539e1d31ea/llvm.sh
           sudo bash llvm.sh 22
           sudo apt-get install -y llvm-22 libvulkan-dev libgl1-mesa-dev libgtk-3-dev libdw-dev libwayland-dev libx11-dev libdbus-1-dev libxkbcommon-dev p7zip-full wayland-protocols libgmp-dev libmpfr-dev libmpc-dev
           # GCC_ROOT redirects the host compiler's headers. Keep our variable project-specific.
@@ -212,6 +212,27 @@ jobs:
           $symbolsName = $symbols[0].Name -replace '(-linux-[^-]+-)', '$1glibc-'
           Rename-Item -LiteralPath $symbols[0].FullName -NewName $symbolsName
 
+      - name: Build glibc AppImage
+        if: matrix.platform == 'Linux'
+        run: |
+          set -euo pipefail
+          version_header='OIVAppCore/Source/Include/Version.h'
+          major=$(sed -nE 's/.*OIV_VERSION_MAJOR = ([0-9]+);.*/\1/p' "$version_header")
+          minor=$(sed -nE 's/.*OIV_VERSION_MINOR = ([0-9]+);.*/\1/p' "$version_header")
+          patch=$(sed -nE 's/.*OIV_VERSION_PATCH = ([0-9]+);.*/\1/p' "$version_header")
+          revision=$(git rev-list --count "$PUBLISH_SHA")
+          short_hash=$(git rev-parse --short=8 "$PUBLISH_SHA")
+          package_version="$major.$minor.$patch"
+          if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
+            package_version="$package_version.$revision-$short_hash"
+          fi
+          mapfile -t runtime_archives < <(find publish -type f -name 'OIV-*-linux-*-glibc-*.7z' ! -name '*-Symbols.7z' -print)
+          if [ "${#runtime_archives[@]}" -ne 1 ]; then
+            echo "Expected exactly one glibc runtime archive, found ${#runtime_archives[@]}" >&2
+            exit 1
+          fi
+          bash ./scripts/linux/appimage/build-appimage.sh "${runtime_archives[0]}" "publish/OIViewer-${package_version}-glibc-x86_64.AppImage" glibc
+
       # The frontend replaces the executable target, so give WLX its own CMake cache and output directory.
       # Linux retains its standalone package until a GTK/Qt lister frontend exists.
       - name: Build and stage Windows WLX package
@@ -292,6 +313,38 @@ jobs:
             7z a -mx9 "/src/publish/$OIV_MUSL_SYMBOLS_NAME" .debug
           '
 
+      - name: Install 7-Zip for musl AppImage extraction
+        if: matrix.platform == 'Musl'
+        run: sudo apt-get update && sudo apt-get install -y p7zip-full
+
+      - name: Build musl AppImage
+        if: matrix.platform == 'Musl'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          set -euo pipefail
+          version_header='OIVAppCore/Source/Include/Version.h'
+          major=$(sed -nE 's/.*OIV_VERSION_MAJOR = ([0-9]+);.*/\1/p' "$version_header")
+          minor=$(sed -nE 's/.*OIV_VERSION_MINOR = ([0-9]+);.*/\1/p' "$version_header")
+          patch=$(sed -nE 's/.*OIV_VERSION_PATCH = ([0-9]+);.*/\1/p' "$version_header")
+          revision=$(git rev-list --count "$PUBLISH_SHA")
+          short_hash=$(git rev-parse --short=8 "$PUBLISH_SHA")
+          package_version="$major.$minor.$patch"
+          if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
+            package_version="$package_version.$revision-$short_hash"
+          fi
+          archive="publish/OIV-${package_version}-linux-x64-musl-GCC.7z"
+          bash ./scripts/linux/appimage/build-appimage.sh "$archive" "publish/OIViewer-${package_version}-musl-x86_64.AppImage" musl
+
+      - name: Upload AppImage artifact
+        if: matrix.platform != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-appimage-${{ matrix.platform }}
+          path: publish/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
@@ -328,6 +381,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: release-package-*
+          path: release-package
+          merge-multiple: true
+
+      - name: Download AppImage artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-appimage-*
           path: release-package
           merge-multiple: true
 
@@ -379,4 +439,4 @@ jobs:
           -Title $env:RELEASE_TITLE
           -Prerelease ([bool]::Parse($env:PRERELEASE))
           -MutableTag ([bool]::Parse($env:PRERELEASE))
-          -Archives @($env:WINDOWS_RUNTIME_ARCHIVE_PATH, $env:LINUX_GLIBC_ARCHIVE_PATH, $env:LINUX_MUSL_ARCHIVE_PATH, $env:WINDOWS_WLX_ARCHIVE_PATH, $env:WINDOWS_SYMBOLS_ARCHIVE_PATH, $env:LINUX_GLIBC_SYMBOLS_ARCHIVE_PATH, $env:LINUX_MUSL_SYMBOLS_ARCHIVE_PATH, $env:WINDOWS_WLX_SYMBOLS_ARCHIVE_PATH)
+          -Archives (@($env:WINDOWS_RUNTIME_ARCHIVE_PATH, $env:LINUX_GLIBC_ARCHIVE_PATH, $env:LINUX_MUSL_ARCHIVE_PATH, $env:WINDOWS_WLX_ARCHIVE_PATH, $env:WINDOWS_SYMBOLS_ARCHIVE_PATH, $env:LINUX_GLIBC_SYMBOLS_ARCHIVE_PATH, $env:LINUX_MUSL_SYMBOLS_ARCHIVE_PATH, $env:WINDOWS_WLX_SYMBOLS_ARCHIVE_PATH) + @(Get-ChildItem -LiteralPath "release-package" -Recurse -File -Filter *.AppImage | ForEach-Object { $_.FullName }))
