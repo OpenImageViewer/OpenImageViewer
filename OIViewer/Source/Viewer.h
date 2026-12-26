@@ -409,12 +409,12 @@ namespace OIV
         static constexpr double ZoomAmountPerWheelStep          = 0.2;
         static constexpr double ZoomAccelerationFactor          = 0.6;
         static constexpr double ZoomDecelerationFactor          = 1.0;
-        static constexpr double DefaultKeyboardZoomBaseStep     = 0.5;
-        static constexpr double DefaultKeyboardZoomAcceleration = 0.16;
-        static constexpr double DefaultKeyboardZoomDeceleration = 9.0;
+        static constexpr double DefaultKeyboardZoomBaseStep     = 0.2;
+        static constexpr double DefaultKeyboardZoomAcceleration = 0.6;
+        static constexpr double DefaultKeyboardZoomDeceleration = 1.0;
         static constexpr double DefaultKeyboardPanBaseStep      = 10.0;
         static constexpr double DefaultKeyboardPanAcceleration  = 0.02;
-        static constexpr double DefaultKeyboardPanDeceleration  = 40.0;
+        static constexpr double DefaultKeyboardPanDeceleration  = 1.0;
         bool fInvertKeyboardPanning                             = false;
         // Wheel and keyboard input have independent adaptive motion so their bursts cannot cross-accelerate.
         AdaptiveMotion fAdaptiveKeyboardZoom{DefaultKeyboardZoomBaseStep, DefaultKeyboardZoomAcceleration,
