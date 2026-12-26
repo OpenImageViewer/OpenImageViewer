@@ -13,6 +13,10 @@ namespace OIV
 {
     void Viewer::InitializeRawInput() {}
 
+    bool Viewer::HasThumbnailKeyboardFocus() { return HasThumbnailUiFocus(); }
+
+    bool Viewer::HasImageSidebarKeyboardFocus() { return HasImageSidebarUiFocus(); }
+
     int Viewer::GetRawNavigationDirection() const
     {
         return fMouseInput->GetNavigationDirection();
@@ -32,6 +36,14 @@ namespace OIV
             UpdateSelectionCursor(fPlatform.IsKeyPressed(LWS::KeyCode::Alt).value_or(false));
         const auto* keyEvent = std::get_if<LWS::EventKeyDown>(&eventData);
         if (keyEvent == nullptr)
+            return false;
+        const bool verticalNavigationKey = keyEvent->key == LWS::KeyCode::Up || keyEvent->key == LWS::KeyCode::Down;
+        const bool thumbnailNavigationKey =
+            verticalNavigationKey || keyEvent->key == LWS::KeyCode::Left || keyEvent->key == LWS::KeyCode::Right ||
+            keyEvent->key == LWS::KeyCode::PageUp || keyEvent->key == LWS::KeyCode::PageDown;
+        if (thumbnailNavigationKey && HasThumbnailKeyboardFocus())
+            return false;
+        if (verticalNavigationKey && HasImageSidebarKeyboardFocus())
             return false;
         if (fWindow.DeferShortcutToMenu(keyEvent->key, fPlatform.IsKeyPressed(LWS::KeyCode::Control).value_or(false),
                                         fPlatform.IsKeyPressed(LWS::KeyCode::Alt).value_or(false),
@@ -57,22 +69,20 @@ namespace OIV
             !modifiers.win && !fWindow.HasKeyboardOverlay() && MinimizeWithThumbnailPopout())
             return true;
 
-        bool handled        = false;
-        const auto commands = fRawInputState->keyBindings.Resolve(keyEvent->key, modifiers);
+        auto commands = fRawInputState->keyBindings.Resolve(keyEvent->key, modifiers);
         if (!keyEvent->repeat && !commands.empty() && fWindow.MenuOwnsKeyboard())
             fWindow.RefreshMenu();
-        for (const std::string& command : commands)
-        {
-            if (!keyEvent->repeat || ViewCommandPolicy::IsRepeatableKeyboardCommand(command))
-                handled = ExecutePredefinedCommand(command, CommandInputSource::Keyboard) || handled;
-        }
-        return handled;
+        return ExecuteKeyboardBindings(std::move(commands), keyEvent->repeat);
     }
 
     std::intptr_t Viewer::ClientWindwMessage(const LWS::AnyEvent& eventData)
     {
         if (const auto* button = std::get_if<LWS::EventMouseButton>(&eventData))
         {
+            // Wayland sends keyboard events to the top-level window even after a canvas click.
+            // Release the logical focus of its controls so they stop owning the arrow keys.
+            if (auto* host = fWindow.GetImageControl().Host(); button->pressed && host)
+                std::ignore = host->Focus(nullptr);
             fMouseInput->SetButton(button->button, button->pressed, true);
             return 1;
         }

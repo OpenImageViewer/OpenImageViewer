@@ -16,10 +16,33 @@
 #include <OIVAppCore/ViewerPresentationPolicy.h>
 #include <OIVAppCore/ConfigurationLoader.h>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <Windows.h>
 
 namespace OIV
 {
+    bool Viewer::HasThumbnailKeyboardFocus()
+    {
+        const auto ownsFocus = [](ThumbnailControl* control)
+        {
+            if (!control || !control->Visible() || !control->Host())
+                return false;
+            auto& host = *control->Host();
+            return host.Window().IsVisible() && host.Window().HasKeyboardFocus() &&
+                   host.HasFocusWithin(*control);
+        };
+        return (fWindow.GetShowThumbnailControl() && ownsFocus(&fWindow.GetThumbnailControl())) ||
+               ownsFocus(fThumbnailPopoutControl);
+    }
+
+    bool Viewer::HasImageSidebarKeyboardFocus()
+    {
+        return HasImageSidebarUiFocus() && fWindow.GetWindow().HasKeyboardFocus();
+    }
+
     void Viewer::RawInputState::OnRawInput(const LInput::RawInput::RawInputEvent& event)
     {
         using namespace LInput;
@@ -68,6 +91,25 @@ namespace OIV
         if (!connection.has_value())
             LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Unable to register required window listener");
         fPlatformConnection = std::move(*connection);
+        auto canvasConnection = LWS::Win32::Listen(
+            fWindow.GetCanvasWindow(),
+            [this](const LWS::Win32::PlatformEvent& event)
+            {
+                if (!std::holds_alternative<LWS::Win32::KeyEvent>(event))
+                    return std::optional<LRESULT>{};
+                std::optional<LRESULT> result;
+                HandleEventCallback(
+                    [&]()
+                    {
+                        result = fRawInputState->HandlePlatformEvent(event);
+                        return false;
+                    });
+                return result;
+            });
+        if (!canvasConnection)
+            LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState,
+                         "Unable to register canvas keyboard listener");
+        fCanvasPlatformConnection = std::move(*canvasConnection);
         if (fWindow.GetThumbnailWindow().IsCreated())
         {
             auto thumbnailConnection = LWS::Win32::Listen(
@@ -148,6 +190,15 @@ namespace OIV
         if (!eventData.pressed)
             return false;
 
+        const bool verticalNavigationKey = eventData.virtualKey == VK_UP || eventData.virtualKey == VK_DOWN;
+        const bool thumbnailNavigationKey =
+            verticalNavigationKey || eventData.virtualKey == VK_LEFT || eventData.virtualKey == VK_RIGHT ||
+            eventData.virtualKey == VK_PRIOR || eventData.virtualKey == VK_NEXT;
+        if (thumbnailNavigationKey && owner.HasThumbnailKeyboardFocus())
+            return false;
+        if (verticalNavigationKey && owner.HasImageSidebarKeyboardFocus())
+            return false;
+
         const bool repeat = (eventData.keyData & (1U << 30)) != 0;
 
         const LInput::KeyCombination keyCombination = LInput::KeyCombination::FromVirtualKey(eventData.virtualKey,
@@ -158,14 +209,11 @@ namespace OIV
         {
             if (!repeat && owner.fWindow.MenuOwnsKeyboard())
                 owner.fWindow.RefreshMenu();
-            bool executed = false;
+            std::vector<std::string> commands;
+            commands.reserve(bindings.size());
             for (const auto& binding : bindings)
-            {
-                if (!repeat || ViewCommandPolicy::IsRepeatableKeyboardCommand(binding.commandDescription))
-                    executed = owner.ExecutePredefinedCommand(binding.commandDescription,
-                                                              CommandInputSource::Keyboard) ||
-                               executed;
-            }
+                commands.push_back(binding.commandDescription);
+            const bool executed = owner.ExecuteKeyboardBindings(std::move(commands), repeat);
             return repeat ? executed : matched;
         }
         return matched;
@@ -175,8 +223,12 @@ namespace OIV
     {
         if (const auto* button = std::get_if<LWS::EventMouseButton>(&eventData))
         {
-            if (fShell.forwardKey && button->pressed)
-                SetFocus(*LWS::Win32::GetHwnd(fWindow.GetWindow()));
+            if (button->pressed)
+            {
+                const auto& window = fShell.forwardKey ? fWindow.GetWindow() : fWindow.GetCanvasWindow();
+                if (const auto hwnd = LWS::Win32::GetHwnd(window); hwnd)
+                    SetFocus(*hwnd);
+            }
             fMouseInput->SetButton(button->button, button->pressed, true);
             return 1;
         }

@@ -199,6 +199,11 @@ namespace OIV
 
 #pragma region platform event handling
         bool handleKeyInput(const LWS::AnyEvent& eventData);
+        bool ExecuteKeyboardBindings(std::vector<std::string> commands, bool repeat);
+        bool HasThumbnailUiFocus();
+        bool HasImageSidebarUiFocus();
+        bool HasThumbnailKeyboardFocus();
+        bool HasImageSidebarKeyboardFocus();
         std::intptr_t ClientWindwMessage(const LWS::AnyEvent& eventData);
 #ifdef LWS_HAS_WIN32_BACKEND
         bool HandleMouseWheel(const LWS::EventMouseWheel& wheel, bool allowWhenRawInputActive);
@@ -614,6 +619,7 @@ namespace OIV
         LWS::EventConnection fWindowConnection;
         LWS::EventConnection fCanvasConnection;
         LWS::EventConnection fPlatformConnection;
+        LWS::EventConnection fCanvasPlatformConnection;
         LWS::EventConnection fThumbnailPlatformConnection;
     };
 }  // namespace OIV

@@ -8,6 +8,17 @@
 namespace OIV
 {
 
+    bool Viewer::ExecuteKeyboardBindings(std::vector<std::string> commands, bool repeat)
+    {
+        const auto image = fSession.fImageState.GetOpenedImage();
+        const bool animated = image && image->pixels &&
+                              image->pixels->GetSubImageGroupType() == IMCodec::ImageItemType::AnimationFrame;
+        bool handled = false;
+        for (const auto& command : ViewCommandPolicy::ResolveKeyboardCommandBindings(std::move(commands), animated, repeat))
+            handled = ExecutePredefinedCommand(command, CommandInputSource::Keyboard) || handled;
+        return handled;
+    }
+
     bool Viewer::GetAppActive() const
     {
         return fIsActive;

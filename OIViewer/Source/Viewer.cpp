@@ -59,6 +59,23 @@
 
 namespace OIV
 {
+    bool Viewer::HasThumbnailUiFocus()
+    {
+        const auto hasFocus = [](ThumbnailControl* control, bool parentVisible)
+        {
+            return control != nullptr && control->Host() != nullptr &&
+                   parentVisible && control->Visible() && control->Host()->HasFocusWithin(*control);
+        };
+        return hasFocus(&fWindow.GetThumbnailControl(), fWindow.GetShowThumbnailControl()) ||
+               hasFocus(fThumbnailPopoutControl, fThumbnailPopoutWindow.IsVisible());
+    }
+
+    bool Viewer::HasImageSidebarUiFocus()
+    {
+        auto& control = fWindow.GetImageControl();
+        return control.Visible() && control.Host() && control.Host()->HasFocusWithin(control);
+    }
+
     void Viewer::Init(LLUtils::native_string_type relativeFilePath, const RendererOptions& rendering,
                       const LWS::WindowConfig& windowConfig)
     {
@@ -574,6 +591,7 @@ namespace OIV
                     !fWindow.HasKeyboardOverlay())
                     handled = ExecutePredefinedCommand("ToggleStatusBar");
                 if (!handled && fWindow.GetShowThumbnailControl() && !fThumbnailPopoutWindow.IsVisible() &&
+                    HasThumbnailKeyboardFocus() &&
                     !fWindow.HasKeyboardOverlay() && !input.control && !input.shift && !input.alt &&
                     (input.key == LWS::KeyCode::Left || input.key == LWS::KeyCode::Right ||
                      input.key == LWS::KeyCode::Up || input.key == LWS::KeyCode::Down ||
