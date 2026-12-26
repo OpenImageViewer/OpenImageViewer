@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace OIV
 {
@@ -83,7 +84,6 @@ namespace OIV
     class ViewCommandPolicy
     {
       public:
-
         static ZoomCommand ParseZoom(const CommandManager::CommandArgs& args,
                                      CommandInputSource inputSource = CommandInputSource::Command);
         static LLUtils::native_string_type FormatZoomResult(double scale);
@@ -93,6 +93,8 @@ namespace OIV
         // Positive amounts increase the image offset. Inversion applies only to keyboard-originated commands.
         static double ResolvePanOffsetAmount(const PanCommand& command, bool invertKeyboardPanning);
         static bool IsRepeatableKeyboardCommand(const std::string& commandGroup);
+        static std::vector<std::string> ResolveKeyboardCommandBindings(std::vector<std::string> commandGroups,
+                                                                       bool isAnimationFrame, bool repeat = false);
         static LLUtils::native_string_type FormatPanResult(const std::string& displayName, double amount);
 
         static PlacementAction ParsePlacement(const CommandManager::CommandArgs& args);

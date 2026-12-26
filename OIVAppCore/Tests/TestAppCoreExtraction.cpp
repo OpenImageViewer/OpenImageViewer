@@ -374,11 +374,39 @@ TEST_CASE("Keyboard pan inversion affects keyboard commands only", "[AppCore][pa
     CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(keyboardUp, invertAction.boolValue) == Catch::Approx(-1.0));
     CHECK(OIV::ViewCommandPolicy::ResolvePanOffsetAmount(keyboardUp, normalAction.boolValue) == Catch::Approx(1.0));
 
+}
+
+TEST_CASE("Keyboard repeat and image context resolve command bindings", "[AppCore][keyboard]")
+{
+
     for (const auto* command : {"PanUp", "PanDown", "PanLeft", "PanRight"})
         CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand(command));
-    CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ZoomIn"));
-    CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ZoomOut"));
+    for (const auto* command : {"ZoomIn", "ZoomOut", "IncreaseGamma", "DecreaseGamma", "IncreaseExposure",
+                                "Decrease Exposure", "IncreaseOffset", "DecreaseOffset", "IncreaseSaturation",
+                                "DecreaseSaturation", "ImageFilterNext", "ImageFilterPrevious", "NextImageInFolder",
+                                "PreviousImageInFolder", "NextSubImage", "PreviousSubImage", "AnimationSpeedUp",
+                                "AnimationSpeedDown"})
+        CHECK(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand(command));
     CHECK_FALSE(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ToggleGrid"));
+    CHECK_FALSE(OIV::ViewCommandPolicy::IsRepeatableKeyboardCommand("ToggleThumbnailPanel"));
+
+    const std::vector<std::string> conflictingCommands{"AnimationSpeedUp", "PreviousSubImage"};
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings(conflictingCommands, true) ==
+          std::vector<std::string>{"AnimationSpeedUp"});
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings(conflictingCommands, false) ==
+          std::vector<std::string>{"PreviousSubImage"});
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings(conflictingCommands, true, true) ==
+          std::vector<std::string>{"AnimationSpeedUp"});
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings(conflictingCommands, false, true) ==
+          std::vector<std::string>{"PreviousSubImage"});
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings({"ToggleGrid"}, false, true).empty());
+    const std::vector<std::string> downwardCommands{"AnimationSpeedDown", "NextSubImage"};
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings(downwardCommands, true, true) ==
+          std::vector<std::string>{"AnimationSpeedDown"});
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings(downwardCommands, false, true) ==
+          std::vector<std::string>{"NextSubImage"});
+    CHECK(OIV::ViewCommandPolicy::ResolveKeyboardCommandBindings({"PreviousSubImage"}, true) ==
+          std::vector<std::string>{"PreviousSubImage"});
 }
 
 TEST_CASE("CommandArgs ignores malformed properties", "[AppCore]")

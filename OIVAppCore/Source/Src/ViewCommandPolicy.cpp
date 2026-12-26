@@ -9,9 +9,39 @@
 #include <iomanip>
 #include <cmath>
 #include <sstream>
+#include <string_view>
 
 namespace OIV
 {
+    namespace
+    {
+        enum class KeyboardCommandBindingKind
+        {
+            Other,
+            AnimationSpeed,
+            SubImageNavigation
+        };
+
+        KeyboardCommandBindingKind ClassifyKeyboardCommandBinding(std::string_view commandGroup)
+        {
+            if (commandGroup == "AnimationSpeedUp" || commandGroup == "AnimationSpeedDown")
+                return KeyboardCommandBindingKind::AnimationSpeed;
+            if (commandGroup == "NextSubImage" || commandGroup == "PreviousSubImage")
+                return KeyboardCommandBindingKind::SubImageNavigation;
+            return KeyboardCommandBindingKind::Other;
+        }
+
+        bool ShouldExecuteKeyboardCommandBinding(KeyboardCommandBindingKind kind, bool hasAnimationSpeed,
+                                                 bool hasSubImageNavigation, bool isAnimationFrame)
+        {
+            if (!hasAnimationSpeed || !hasSubImageNavigation)
+                return true;
+            if (isAnimationFrame)
+                return kind != KeyboardCommandBindingKind::SubImageNavigation;
+            return kind != KeyboardCommandBindingKind::AnimationSpeed;
+        }
+    }  // namespace
+
     int32_t WindowWorkingArea::Width() const
     {
         return right - left;
@@ -81,7 +111,34 @@ namespace OIV
     bool ViewCommandPolicy::IsRepeatableKeyboardCommand(const std::string& commandGroup)
     {
         return commandGroup == "PanUp" || commandGroup == "PanDown" || commandGroup == "PanLeft" ||
-               commandGroup == "PanRight" || commandGroup == "ZoomIn" || commandGroup == "ZoomOut";
+               commandGroup == "PanRight" || commandGroup == "ZoomIn" || commandGroup == "ZoomOut" ||
+               commandGroup == "IncreaseGamma" || commandGroup == "DecreaseGamma" ||
+               commandGroup == "IncreaseExposure" || commandGroup == "Decrease Exposure" ||
+               commandGroup == "IncreaseOffset" || commandGroup == "DecreaseOffset" ||
+               commandGroup == "IncreaseSaturation" || commandGroup == "DecreaseSaturation" ||
+               commandGroup == "ImageFilterNext" || commandGroup == "ImageFilterPrevious" ||
+               commandGroup == "NextImageInFolder" || commandGroup == "PreviousImageInFolder" ||
+               commandGroup == "NextSubImage" || commandGroup == "PreviousSubImage" ||
+               commandGroup == "AnimationSpeedUp" || commandGroup == "AnimationSpeedDown";
+    }
+
+    std::vector<std::string> ViewCommandPolicy::ResolveKeyboardCommandBindings(std::vector<std::string> commandGroups,
+                                                                                bool isAnimationFrame, bool repeat)
+    {
+        bool hasAnimationSpeed = false;
+        bool hasSubImageNavigation = false;
+        for (const auto& command : commandGroups)
+        {
+            const auto kind = ClassifyKeyboardCommandBinding(command);
+            hasAnimationSpeed |= kind == KeyboardCommandBindingKind::AnimationSpeed;
+            hasSubImageNavigation |= kind == KeyboardCommandBindingKind::SubImageNavigation;
+        }
+        std::erase_if(commandGroups, [&](const std::string& command)
+                      { return !ShouldExecuteKeyboardCommandBinding(ClassifyKeyboardCommandBinding(command),
+                                                                    hasAnimationSpeed, hasSubImageNavigation,
+                                                                    isAnimationFrame) ||
+                               (repeat && !IsRepeatableKeyboardCommand(command)); });
+        return commandGroups;
     }
 
     LLUtils::native_string_type ViewCommandPolicy::FormatPanResult(const std::string& displayName, double amount)
