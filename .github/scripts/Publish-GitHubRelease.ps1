@@ -55,17 +55,17 @@ function Get-ReleasePackageSet {
         [Parameter(Mandatory)][bool]$OfficialRelease
     )
 
-    $symbolsPattern = '-Symbols(?:\.[^.]+)+$'
-    $wlxPattern = '-WLX-(?:[0-9a-f]+-)?Win32-[^-]+-[^-.]+\.zip$'
-    $windowsWlxSymbolsPattern = '-WLX-(?:[0-9a-f]+-)?Win32-[^-]+-[^-.]+-Symbols\.7z$'
-    $windowsSymbolsPattern = '^(?!.*-WLX-).*?-Win32-[^-]+-[^-.]+-Symbols\.7z$'
-    $linuxGlibcSymbolsPattern = '-linux-[^-]+-glibc-[^-]+-Symbols\.7z$'
-    $linuxMuslSymbolsPattern = '-linux-[^-]+-musl-GCC-Symbols\.7z$'
+    $symbolsPattern = '_symbols(?:\.[^.]+)+$'
+    $wlxPattern = '-Windows-WLX-[^-]+(?:-[^-.]+)?\.zip$'
+    $windowsWlxSymbolsPattern = '-Windows-WLX-[^-]+(?:-[^-]+)?_symbols\.7z$'
+    $windowsSymbolsPattern = '-Windows-(?!WLX-)[^-]+(?:-[^-]+)?_symbols\.7z$'
+    $linuxGlibcSymbolsPattern = '-linux-[^-]+-glibc(?:-[^-]+)?_symbols\.7z$'
+    $linuxMuslSymbolsPattern = '-linux-[^-]+-musl(?:-[^-]+)?_symbols\.7z$'
     $archives = @(Get-ChildItem -LiteralPath $Directory -Recurse -File | Where-Object { $_.Name -match '^OIV-.+(?:\.[^.]+)+$' })
     $groups = [ordered]@{
-        "Windows runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -notmatch $wlxPattern -and $_.Name -match '-Win32-[^-]+-[^-.]+\.' })
-        "Linux glibc runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -match '-linux-[^-]+-glibc-[^-.]+\.' })
-        "Linux musl runtime" = @($archives | Where-Object { $_.Name -match '-linux-[^-]+-musl-GCC\.7z$' })
+        "Windows runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -notmatch $wlxPattern -and $_.Name -match '-Windows-[^-]+(?:-[^-.]+)?\.7z$' })
+        "Linux glibc runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -match '-linux-[^-]+-glibc(?:-[^-.]+)?\.7z$' })
+        "Linux musl runtime" = @($archives | Where-Object { $_.Name -notmatch $symbolsPattern -and $_.Name -match '-linux-[^-]+-musl(?:-[^-.]+)?\.7z$' })
         "Windows WLX" = @($archives | Where-Object { $_.Name -match $wlxPattern })
         "Windows WLX symbols" = @($archives | Where-Object { $_.Name -match $windowsWlxSymbolsPattern })
         "Windows symbols" = @($archives | Where-Object { $_.Name -match $windowsSymbolsPattern })
@@ -80,9 +80,9 @@ function Get-ReleasePackageSet {
     }
 
     $titlePattern = if ($OfficialRelease) {
-        '^(?<title>OIV-\d+\.\d+\.\d+)-.+(?:\.[^.]+)+$'
+        '^(?<title>OIV-\d+\.\d+\.\d+)-(?:Windows|linux)-.+(?:\.[^.]+)+$'
     } else {
-        '^(?<title>OIV-\d+\.\d+\.\d+\.\d+)-(?:WLX-)?[0-9a-f]+-.+(?:\.[^.]+)+$'
+        '^(?<title>OIV-\d+\.\d+\.\d+\.\d+)-[0-9a-f]+-(?:Windows|linux)-.+(?:\.[^.]+)+$'
     }
     $title = $null
     foreach ($group in $groups.GetEnumerator()) {

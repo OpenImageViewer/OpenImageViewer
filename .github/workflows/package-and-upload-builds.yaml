@@ -203,35 +203,14 @@ jobs:
         if: matrix.platform == 'Linux'
         shell: pwsh
         run: |
-          $archives = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-linux-[^-]+-[^-.]+\.7z$' })
+          $archives = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-linux-[^-]+(?:-[^-.]+)?\.7z$' -and $_.Name -notmatch '_symbols\.7z$' })
           if ($archives.Count -ne 1) { throw "Expected exactly one Linux runtime archive, found $($archives.Count)" }
-          $name = $archives[0].Name -replace '(-linux-[^-]+-)', '$1glibc-'
+          $name = $archives[0].Name -replace '(-linux-[^-]+)(?=-[^-]+\.7z$|\.7z$)', '$1-glibc'
           Rename-Item -LiteralPath $archives[0].FullName -NewName $name
-          $symbols = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-linux-[^-]+-[^-.]+-Symbols\.7z$' })
+          $symbols = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-linux-[^-]+(?:-[^-.]+)?_symbols\.7z$' })
           if ($symbols.Count -ne 1) { throw "Expected exactly one Linux symbols archive, found $($symbols.Count)" }
-          $symbolsName = $symbols[0].Name -replace '(-linux-[^-]+-)', '$1glibc-'
+          $symbolsName = $symbols[0].Name -replace '(-linux-[^-]+)(?=-[^-]+_symbols\.7z$|_symbols\.7z$)', '$1-glibc'
           Rename-Item -LiteralPath $symbols[0].FullName -NewName $symbolsName
-
-      - name: Build glibc AppImage
-        if: matrix.platform == 'Linux'
-        run: |
-          set -euo pipefail
-          version_header='OIVAppCore/Source/Include/Version.h'
-          major=$(sed -nE 's/.*OIV_VERSION_MAJOR = ([0-9]+);.*/\1/p' "$version_header")
-          minor=$(sed -nE 's/.*OIV_VERSION_MINOR = ([0-9]+);.*/\1/p' "$version_header")
-          patch=$(sed -nE 's/.*OIV_VERSION_PATCH = ([0-9]+);.*/\1/p' "$version_header")
-          revision=$(git rev-list --count "$PUBLISH_SHA")
-          short_hash=$(git rev-parse --short=8 "$PUBLISH_SHA")
-          package_version="$major.$minor.$patch"
-          if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
-            package_version="$package_version.$revision-$short_hash"
-          fi
-          mapfile -t runtime_archives < <(find publish -type f -name 'OIV-*-linux-*-glibc-*.7z' ! -name '*-Symbols.7z' -print)
-          if [ "${#runtime_archives[@]}" -ne 1 ]; then
-            echo "Expected exactly one glibc runtime archive, found ${#runtime_archives[@]}" >&2
-            exit 1
-          fi
-          bash ./scripts/linux/appimage/build-appimage.sh "${runtime_archives[0]}" "publish/OIViewer-${package_version}-glibc-x86_64.AppImage" glibc
 
       # The frontend replaces the executable target, so give WLX its own CMake cache and output directory.
       # Linux retains its standalone package until a GTK/Qt lister frontend exists.
@@ -249,14 +228,14 @@ jobs:
               LWS_BUILD_TESTS = "OFF"
           }
           if ($LASTEXITCODE -ne 0) { throw "WLX packaging failed" }
-          $runtime = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-Win32-[^-]+-[^-.]+\.7z$' })
+          $runtime = @(Get-ChildItem -LiteralPath publish -Recurse -File | Where-Object { $_.Name -match '^OIV-.+-Windows-[^-]+(?:-[^-.]+)?\.7z$' -and $_.Name -notmatch '_symbols\.7z$' })
           if ($runtime.Count -ne 1) { throw "Expected exactly one Windows runtime archive for WLX naming" }
-          # Keep WLX after the package version while preserving the source hash and platform naming.
-          $wlxBaseName = $runtime[0].BaseName -replace '^(OIV-\d+\.\d+\.\d+(?:\.\d+)?)-', '$1-WLX-'
+          # Reuse the runtime stem so the official and snapshot suffixes stay aligned.
+          $wlxBaseName = $runtime[0].BaseName -replace '-Windows-', '-Windows-WLX-'
           Copy-Item -LiteralPath "publish-wlx/OIViewer-wlx-x64.zip" -Destination (Join-Path $runtime[0].DirectoryName "$wlxBaseName.zip")
           $symbols = @(Get-ChildItem -LiteralPath "publish-wlx/bin" -Recurse -File -Filter "*.pdb")
           if ($symbols.Count -eq 0) { throw "WLX build did not produce PDB symbol files" }
-          $symbolsArchive = Join-Path $runtime[0].DirectoryName "$wlxBaseName-Symbols.7z"
+          $symbolsArchive = Join-Path $runtime[0].DirectoryName "${wlxBaseName}_symbols.7z"
           Import-Module ./scripts/OIV.Build.Helpers/OIV.Build.Helpers.psd1 -Force -DisableNameChecking
           $platformTools = Load-PlatformTools ./scripts
           $archiveToolDefinition = $platformTools.Windows.Tools | Where-Object { $_.Key -eq "ArchiveTool" } | Select-Object -First 1
@@ -281,8 +260,12 @@ jobs:
           if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
             package_version="$package_version.$revision-$short_hash"
           fi
-          archive_name="OIV-$package_version-linux-x64-musl-GCC.7z"
-          symbols_name="OIV-$package_version-linux-x64-musl-GCC-Symbols.7z"
+          package_base="OIV-$package_version-linux-x64-musl"
+          if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
+            package_base="$package_base-GCC"
+          fi
+          archive_name="$package_base.7z"
+          symbols_name="${package_base}_symbols.7z"
           docker build -f Dockerfile -t oiv-musl .
           docker run --rm \
             -e OIV_MUSL_ARCHIVE_NAME="$archive_name" \
@@ -317,24 +300,18 @@ jobs:
         if: matrix.platform == 'Musl'
         run: sudo apt-get update && sudo apt-get install -y p7zip-full
 
-      - name: Build musl AppImage
-        if: matrix.platform == 'Musl'
+      - name: Build AppImage from runtime package
+        if: matrix.platform != 'Windows'
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
           set -euo pipefail
-          version_header='OIVAppCore/Source/Include/Version.h'
-          major=$(sed -nE 's/.*OIV_VERSION_MAJOR = ([0-9]+);.*/\1/p' "$version_header")
-          minor=$(sed -nE 's/.*OIV_VERSION_MINOR = ([0-9]+);.*/\1/p' "$version_header")
-          patch=$(sed -nE 's/.*OIV_VERSION_PATCH = ([0-9]+);.*/\1/p' "$version_header")
-          revision=$(git rev-list --count "$PUBLISH_SHA")
-          short_hash=$(git rev-parse --short=8 "$PUBLISH_SHA")
-          package_version="$major.$minor.$patch"
-          if [[ "$OFFICIAL_RELEASE" != 'true' ]]; then
-            package_version="$package_version.$revision-$short_hash"
+          mapfile -t runtime_archives < <(find publish -type f -name 'OIV-*.7z' ! -name '*_symbols.7z' -print)
+          if [ "${#runtime_archives[@]}" -ne 1 ]; then
+            echo "Expected exactly one Linux runtime archive, found ${#runtime_archives[@]}" >&2
+            exit 1
           fi
-          archive="publish/OIV-${package_version}-linux-x64-musl-GCC.7z"
-          bash ./scripts/linux/appimage/build-appimage.sh "$archive" "publish/OIViewer-${package_version}-musl-x86_64.AppImage" musl
+          bash ./scripts/linux/appimage/build-appimage.sh "${runtime_archives[0]}" publish
 
       - name: Upload AppImage artifact
         if: matrix.platform != 'Windows'
@@ -349,7 +326,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-package-${{ matrix.platform }}
-          path: publish/**/OIV-*
+          path: |
+            publish/**/OIV-*.7z
+            publish/**/OIV-*.zip
           if-no-files-found: error
           retention-days: 7
 

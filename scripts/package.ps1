@@ -205,7 +205,7 @@ function Invoke-Package {
     Assert-PackageInputs $runtimePackageInputs "runtime"
     if ($symbolsPackageInputs.Count -gt 0) {
         Assert-PackageInputs $symbolsPackageInputs "symbols"
-        New-Archive $Context "$baseName-Symbols$($packageSpec.ArchiveExtension)" $symbolsPackageInputs
+        New-Archive $Context "${baseName}_symbols$($packageSpec.ArchiveExtension)" $symbolsPackageInputs
     }
     New-Archive $Context "$baseName$($packageSpec.ArchiveExtension)" $runtimePackageInputs
 }
