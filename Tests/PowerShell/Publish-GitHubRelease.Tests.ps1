@@ -10,15 +10,15 @@ Describe "Publish-GitHubRelease" {
             "OIViewer-windows-runtime.7z",
             "OIViewer-linux-glibc-runtime.7z",
             "OIViewer-linux-musl-runtime.7z",
-            "OIViewer-windows-symbols.7z",
-            "OIViewer-linux-glibc-symbols.7z",
-            "OIViewer-linux-musl-symbols.7z",
+            "OIViewer-windows_symbols.7z",
+            "OIViewer-linux-glibc_symbols.7z",
+            "OIViewer-linux-musl_symbols.7z",
             "OIV-WLX-windows-runtime.zip",
-            "OIV-WLX-windows-symbols.7z",
+            "OIV-WLX-windows_symbols.7z",
             "OIV-WLX-linux-glibc-runtime.7z",
-            "OIV-WLX-linux-glibc-symbols.7z",
+            "OIV-WLX-linux-glibc_symbols.7z",
             "OIV-WLX-linux-musl-runtime.7z",
-            "OIV-WLX-linux-musl-symbols.7z"
+            "OIV-WLX-linux-musl_symbols.7z"
         )
     }
 
@@ -88,14 +88,14 @@ Describe "Publish-GitHubRelease" {
                 $Arguments -contains "OIViewer-linux-glibc-runtime.7z" -and
                 $Arguments -contains "OIViewer-linux-musl-runtime.7z" -and
                 $Arguments -contains "OIV-WLX-windows-runtime.zip" -and
-                $Arguments -contains "OIViewer-windows-symbols.7z" -and
-                $Arguments -contains "OIViewer-linux-glibc-symbols.7z" -and
-                $Arguments -contains "OIViewer-linux-musl-symbols.7z" -and
-                $Arguments -contains "OIV-WLX-windows-symbols.7z" -and
+                $Arguments -contains "OIViewer-windows_symbols.7z" -and
+                $Arguments -contains "OIViewer-linux-glibc_symbols.7z" -and
+                $Arguments -contains "OIViewer-linux-musl_symbols.7z" -and
+                $Arguments -contains "OIV-WLX-windows_symbols.7z" -and
                 $Arguments -contains "OIV-WLX-linux-glibc-runtime.7z" -and
-                $Arguments -contains "OIV-WLX-linux-glibc-symbols.7z" -and
+                $Arguments -contains "OIV-WLX-linux-glibc_symbols.7z" -and
                 $Arguments -contains "OIV-WLX-linux-musl-runtime.7z" -and
-                $Arguments -contains "OIV-WLX-linux-musl-symbols.7z"
+                $Arguments -contains "OIV-WLX-linux-musl_symbols.7z"
             }
             Assert-MockCalled Set-TagCommitSha 1 -Scope It -ParameterFilter {
                 $Tag -eq "snapshot" -and $TargetSha -eq "new-sha"
@@ -193,14 +193,14 @@ Describe "Publish-GitHubRelease" {
                         [PSCustomObject]@{ name = "OIViewer-linux-glibc-runtime.7z" },
                         [PSCustomObject]@{ name = "OIViewer-linux-musl-runtime.7z" },
                         [PSCustomObject]@{ name = "OIV-WLX-windows-runtime.zip" },
-                        [PSCustomObject]@{ name = "OIViewer-windows-symbols.7z" },
-                        [PSCustomObject]@{ name = "OIViewer-linux-glibc-symbols.7z" },
-                        [PSCustomObject]@{ name = "OIViewer-linux-musl-symbols.7z" },
-                        [PSCustomObject]@{ name = "OIV-WLX-windows-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-windows_symbols.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-linux-glibc_symbols.7z" },
+                        [PSCustomObject]@{ name = "OIViewer-linux-musl_symbols.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-windows_symbols.7z" },
                         [PSCustomObject]@{ name = "OIV-WLX-linux-glibc-runtime.7z" },
-                        [PSCustomObject]@{ name = "OIV-WLX-linux-glibc-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-linux-glibc_symbols.7z" },
                         [PSCustomObject]@{ name = "OIV-WLX-linux-musl-runtime.7z" },
-                        [PSCustomObject]@{ name = "OIV-WLX-linux-musl-symbols.7z" },
+                        [PSCustomObject]@{ name = "OIV-WLX-linux-musl_symbols.7z" },
                         [PSCustomObject]@{ name = "obsolete.7z" }
                     )
                 }
@@ -241,10 +241,10 @@ Describe "Publish-GitHubRelease" {
                 $Arguments[1] -eq "delete-asset" -and $Arguments[3] -in @(
                     "OIViewer-windows-runtime.7z", "OIViewer-linux-glibc-runtime.7z",
                     "OIViewer-linux-musl-runtime.7z", "OIV-WLX-windows-runtime.zip",
-                    "OIViewer-windows-symbols.7z", "OIViewer-linux-glibc-symbols.7z",
-                    "OIViewer-linux-musl-symbols.7z", "OIV-WLX-windows-symbols.7z",
-                    "OIV-WLX-linux-glibc-runtime.7z", "OIV-WLX-linux-glibc-symbols.7z",
-                    "OIV-WLX-linux-musl-runtime.7z", "OIV-WLX-linux-musl-symbols.7z"
+                    "OIViewer-windows_symbols.7z", "OIViewer-linux-glibc_symbols.7z",
+                    "OIViewer-linux-musl_symbols.7z", "OIV-WLX-windows_symbols.7z",
+                    "OIV-WLX-linux-glibc-runtime.7z", "OIV-WLX-linux-glibc_symbols.7z",
+                    "OIV-WLX-linux-musl-runtime.7z", "OIV-WLX-linux-musl_symbols.7z"
                 )
             }
         }
@@ -260,16 +260,20 @@ Describe "Release package selection" {
 
     function New-TestPackageSet {
         param([string]$Version)
-        $wlxVersion = $Version -replace '^(\d+\.\d+\.\d+(?:\.\d+)?)(?=-|$)', '$1-WLX'
+        $isSnapshot = $Version -match '-[0-9a-f]+$'
+        $windowsToolchain = if ($isSnapshot) { "-LLVM" } else { "" }
+        $muslToolchain = if ($isSnapshot) { "-GCC" } else { "" }
         $names = @(
-            "OIV-$Version-Win32-x64-LLVM.7z",
-            "OIV-$Version-linux-x64-glibc-LLVM.7z",
-            "OIV-$Version-linux-x64-musl-GCC.7z",
-            "OIV-$Version-Win32-x64-LLVM-Symbols.7z",
-            "OIV-$Version-linux-x64-glibc-LLVM-Symbols.7z",
-            "OIV-$Version-linux-x64-musl-GCC-Symbols.7z",
-            "OIV-$wlxVersion-Win32-x64-LLVM-Symbols.7z",
-            "OIV-$wlxVersion-Win32-x64-LLVM.zip"
+            "OIV-$Version-Windows-x64$windowsToolchain.7z",
+            "OIV-$Version-linux-x64-glibc$windowsToolchain.7z",
+            "OIV-$Version-linux-x64-musl$muslToolchain.7z",
+            "OIV-$Version-Windows-x64${windowsToolchain}_symbols.7z",
+            "OIV-$Version-linux-x64-glibc${windowsToolchain}_symbols.7z",
+            "OIV-$Version-linux-x64-musl${muslToolchain}_symbols.7z",
+            "OIV-$Version-Windows-WLX-x64${windowsToolchain}_symbols.7z",
+            "OIV-$Version-Windows-WLX-x64$windowsToolchain.zip",
+            "OIV-$Version-linux-x64-glibc$windowsToolchain.AppImage",
+            "OIV-$Version-linux-x64-musl$muslToolchain.AppImage"
         )
         foreach ($name in $names) {
             New-Item -ItemType File -Path (Join-Path $directory $name) | Out-Null
@@ -282,15 +286,15 @@ Describe "Release package selection" {
         $packages.ReleaseTitle | Should Be "OIV-1.2.3"
         $packages.ReleaseTag | Should Be "OIV-1.2.3"
         $packages.Prerelease | Should Be $false
-        Split-Path $packages.WindowsRuntimeArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM.7z"
-        Split-Path $packages.WindowsWlxArchivePath -Leaf | Should Be "OIV-1.2.3-WLX-Win32-x64-LLVM.zip"
+        Split-Path $packages.WindowsRuntimeArchivePath -Leaf | Should Be "OIV-1.2.3-Windows-x64.7z"
+        Split-Path $packages.WindowsWlxArchivePath -Leaf | Should Be "OIV-1.2.3-Windows-WLX-x64.zip"
         $packages.WindowsRuntimeArchivePath | Should Not Be $packages.WindowsWlxArchivePath
-        Split-Path $packages.LinuxGlibcArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc-LLVM.7z"
-        Split-Path $packages.LinuxMuslArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl-GCC.7z"
-        Split-Path $packages.WindowsSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Win32-x64-LLVM-Symbols.7z"
-        Split-Path $packages.LinuxGlibcSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc-LLVM-Symbols.7z"
-        Split-Path $packages.LinuxMuslSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl-GCC-Symbols.7z"
-        Split-Path $packages.WindowsWlxSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-WLX-Win32-x64-LLVM-Symbols.7z"
+        Split-Path $packages.LinuxGlibcArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc.7z"
+        Split-Path $packages.LinuxMuslArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl.7z"
+        Split-Path $packages.WindowsSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Windows-x64_symbols.7z"
+        Split-Path $packages.LinuxGlibcSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-glibc_symbols.7z"
+        Split-Path $packages.LinuxMuslSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-linux-x64-musl_symbols.7z"
+        Split-Path $packages.WindowsWlxSymbolsArchivePath -Leaf | Should Be "OIV-1.2.3-Windows-WLX-x64_symbols.7z"
     }
 
     It "keeps snapshot version and rolling tag behavior" {
@@ -303,25 +307,25 @@ Describe "Release package selection" {
 
     It "rejects a missing WLX package" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-LLVM.zip")
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Windows-WLX-x64.zip")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX archive, found 0"
     }
 
     It "rejects a missing WLX symbols package" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-LLVM-Symbols.7z")
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Windows-WLX-x64_symbols.7z")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX symbols archive, found 0"
     }
 
     It "rejects duplicate WLX packages" {
         New-TestPackageSet "1.2.3"
-        New-Item -ItemType File -Path (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-VC.zip") | Out-Null
+        New-Item -ItemType File -Path (Join-Path $directory "OIV-1.2.3-Windows-WLX-x64-VC.zip") | Out-Null
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Windows WLX archive, found 2"
     }
 
     It "rejects mismatched WLX versions" {
         New-TestPackageSet "1.2.3"
-        Rename-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-WLX-Win32-x64-LLVM.zip") -NewName "OIV-1.2.4-WLX-Win32-x64-LLVM.zip"
+        Rename-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-Windows-WLX-x64.zip") -NewName "OIV-1.2.4-Windows-WLX-x64.zip"
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "versions do not match"
     }
 
@@ -332,13 +336,13 @@ Describe "Release package selection" {
 
     It "rejects missing standalone packages" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-glibc-LLVM.7z")
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-glibc.7z")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Linux glibc runtime archive, found 0"
     }
 
     It "rejects a missing musl package" {
         New-TestPackageSet "1.2.3"
-        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-musl-GCC.7z")
+        Remove-Item -LiteralPath (Join-Path $directory "OIV-1.2.3-linux-x64-musl.7z")
         { Get-ReleasePackageSet -Directory $directory -OfficialRelease $true } | Should Throw "Linux musl runtime archive, found 0"
     }
 }

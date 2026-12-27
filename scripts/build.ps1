@@ -433,7 +433,7 @@ function Run-OIVBuild {
 
     if ($context.EnableConfigure -or $context.EnableBuild -or $context.EnablePackage) {
         Update-PackageBuildInfo $context
-        Write-PackageBuildInfo $context.PackageBuildInfo
+        Write-PackageBuildInfo $context.PackageBuildInfo (-not [bool]$context.OfficialRelease)
     }
 
     if ($context.EnableBuild) { Invoke-CMakeBuild $context }

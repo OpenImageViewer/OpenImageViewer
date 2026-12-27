@@ -495,12 +495,19 @@ function Read-CMakeSetFile {
 }
 
 function Format-PackageNameSuffix {
-    param([object]$BuildInfo)
-    @($BuildInfo.TargetSystem, $BuildInfo.Platform, $BuildInfo.Toolchain) -join "-"
+    param([object]$BuildInfo, [bool]$IncludeToolchain = $true)
+    $targetSystem = switch -Regex ([string]$BuildInfo.SourceSystemName) {
+        '^Windows' { "Windows"; break }
+        '^Linux$'  { "linux"; break }
+        default    { $BuildInfo.TargetSystem }
+    }
+    $parts = @($targetSystem, $BuildInfo.Platform)
+    if ($IncludeToolchain) { $parts += $BuildInfo.Toolchain }
+    $parts -join "-"
 }
 
 function Write-PackageBuildInfo {
-    param([object]$BuildInfo)
+    param([object]$BuildInfo, [bool]$IncludeToolchain = $true)
     Write-Host ""
     Write-Host "Package Target"
     Write-Host "-----------------------------------------------"
@@ -508,7 +515,7 @@ function Write-PackageBuildInfo {
     Write-Host ("Architecture  : {0} ({1})" -f $BuildInfo.Platform, (Format-CMakeCacheValue $BuildInfo.SourceArchitecture))
     Write-Host ("Tool Set      : {0} ({1})" -f $BuildInfo.Toolchain, (Format-CMakeCacheValue $BuildInfo.SourceCompilerId))
     Write-Host ("Compiler      : {0}" -f (Format-CMakeCacheValue $BuildInfo.SourceCompilerPath))
-    Write-Host ("Name Suffix   : {0}" -f (Format-PackageNameSuffix $BuildInfo))
+    Write-Host ("Name Suffix   : {0}" -f (Format-PackageNameSuffix $BuildInfo $IncludeToolchain))
     Write-Host "==============================================="
 }
 
@@ -516,7 +523,8 @@ function Update-PackageBuildInfo {
     param([object]$Context)
     $packageBuildInfo = Get-PackageBuildInfo $Context
     $Context.PackageBuildInfo = $packageBuildInfo
-    $Context.PackageNameSuffix = Format-PackageNameSuffix $packageBuildInfo
+    $includeToolchain = -not [bool]$Context.OfficialRelease
+    $Context.PackageNameSuffix = Format-PackageNameSuffix $packageBuildInfo $includeToolchain
 }
 
 #---------------------------------------------------------------
