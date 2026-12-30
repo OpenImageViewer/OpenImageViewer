@@ -385,6 +385,10 @@ namespace OIV
         bool HandleEventCallback(const std::function<bool()>& callback) noexcept;
         std::function<void()> MakeSafeCallback(std::function<void()> callback);
         void InitializePlatformState();
+        void PrepareStartupPlacement(LWS::WindowConfig& config);
+        void RestoreStartupPlacement();
+        [[nodiscard]] LWS::WindowShowState GetMainWindowShowState() const;
+        void CaptureMaximizedMainWindowPlacement();
         void InitializeRawInput();
 #ifdef LWS_HAS_WIN32_BACKEND
         void EnableRawMouse();

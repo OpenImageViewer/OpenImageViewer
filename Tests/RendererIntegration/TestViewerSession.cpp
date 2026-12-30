@@ -248,6 +248,51 @@ TEST_CASE("Viewer restores the last normal placement after restarting maximized"
     REQUIRE(platform.Shutdown() == LWS::Result::Success);
 }
 
+TEST_CASE("Viewer falls back from maximized startup when its saved monitor is unavailable",
+          "[session][renderer][placement]")
+{
+    const bool hasSavedPosition = GENERATE(false, true);
+    CAPTURE(hasSavedPosition);
+    REQUIRE(LWS::Win32::BootstrapProcess() == LWS::Result::Success);
+    LWS::PlatformContext platform;
+    REQUIRE(platform.Init({.backend = LWS::BackendId::Win32}) == LWS::Result::Success);
+    struct TemporaryDirectory
+    {
+        std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     ("oiv-missing-monitor-" +
+                                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ~TemporaryDirectory() { std::filesystem::remove_all(path); }
+    } temporary;
+    const OIV::UserDirectories directories{temporary.path / "config", temporary.path / "state",
+                                           temporary.path / "cache"};
+    std::filesystem::create_directories(directories.state);
+    OIV::ViewerLayout layout;
+    layout.main.clientSize = {640, 480};
+    layout.main.positionScale = 1.0;
+    if (hasSavedPosition)
+        layout.main.position = LWS::Point{-50000, -50000};
+    layout.mainMaximized = true;
+    OIV::SaveViewerLayout(directories.state / "WindowLayout.json", layout);
+
+    const auto source    = std::filesystem::path(OIV_TEST_SOURCE_DIR).parent_path();
+    const auto resources = source / "OIViewer/Resources";
+    const OIV::ViewerResources paths{resources, resources / "Configuration/Settings.json",
+                                     std::filesystem::path(LLUtils::PlatformUtility::GetExePath())};
+    {
+        OIV::ViewerSession session;
+        OIV::Viewer viewer(platform, session, directories, paths, {});
+        viewer.Init({}, {.renderer = OIV::RendererType::Null}, {.clientSize = {640, 480}});
+        auto& window = viewer.GetWindow().GetWindow();
+        CHECK(window.GetReportedShowState() == LWS::WindowShowState::Restored);
+        if (hasSavedPosition)
+        {
+            REQUIRE(window.GetScreenBounds());
+            CHECK(OIV::IsWindowAtLeastHalfVisibleOnWorkArea(window));
+        }
+    }
+    REQUIRE(platform.Shutdown() == LWS::Result::Success);
+}
+
 TEST_CASE("Viewer completes startup for saved title-bar visibility", "[session][renderer][startup][input]")
 {
     const bool caption = GENERATE(false, true);
