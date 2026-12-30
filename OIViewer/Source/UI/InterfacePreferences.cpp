@@ -17,8 +17,14 @@ namespace OIV
             {"showwelcomemessage", &InterfacePreferences::welcomeMessage},
             {"showthumbnailpanel", &InterfacePreferences::thumbnailPanel}};
     }  // namespace
-    bool InterfacePreferences::Apply(std::string_view id, std::string_view value)
+    bool InterfacePreferences::IsSetting(std::string_view id)
     {
+        return id.starts_with(Prefix);
+    }
+    bool InterfacePreferences::Apply(std::string_view id, std::string_view value, bool reload)
+    {
+        if (reload && IsSetting(id))
+            return true;
         bool applied = false;
         if (id.starts_with(Prefix) && (value == "true" || value == "false"))
             for (auto [name, member] : Fields)

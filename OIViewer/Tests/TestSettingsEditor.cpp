@@ -169,6 +169,26 @@ TEST_CASE("Settings profile preserves unrelated fields and detects conflicting e
     CHECK(fixture.Read()["viewsettings"]["quickbrowsedelay"] == 180);
 }
 
+TEST_CASE("Every interface setting belongs to the non-reloadable interface namespace", "[oiviewer][settings]")
+{
+    OIV::InterfacePreferences preferences{.borders = false,
+                                          .menuBar = false,
+                                          .statusBar = true,
+                                          .caption = false,
+                                          .welcomeMessage = false,
+                                          .thumbnailPanel = true};
+    const auto original = preferences;
+    for (const auto key : {"showcaption", "showborders", "showmenubar", "showstatusbar", "showwelcomemessage",
+                           "showthumbnailpanel", "futureoption", "future/groupedoption"})
+        CHECK(preferences.Apply(std::string("viewsettings/interface/") + key, "true", true));
+    CHECK(preferences == original);
+    CHECK_FALSE(preferences.Apply("viewsettings/quickbrowsedelay", "200", true));
+    CHECK_FALSE(preferences.Apply("animation/slowspeedpercent", "2.0", true));
+
+    CHECK(preferences.Apply("viewsettings/interface/showcaption", "true"));
+    CHECK(preferences.caption);
+}
+
 TEST_CASE("Settings editor accepts supported small values from existing profiles", "[oiviewer][settings]")
 {
     Fixture fixture;

@@ -79,6 +79,7 @@ namespace OIV
 {
     class ViewerMouseInput;
     class ImageEncodeSettingsController;
+    struct ViewerSettingsReloadTestAccess;
     struct WindowSizeDecision;
 #ifdef LWS_HAS_WAYLAND_BACKEND
     struct ViewerInitialFolderIndexTestAccess;
@@ -178,6 +179,7 @@ namespace OIV
         friend class ViewerMouseInput;
         friend class Win32::HostedInputAdapter;
         friend class ViewerApplication;
+        friend struct ViewerSettingsReloadTestAccess;
 #ifdef LWS_HAS_WAYLAND_BACKEND
         friend struct ViewerInitialFolderIndexTestAccess;
 #endif
@@ -587,7 +589,7 @@ namespace OIV
         void OnSettingChange(const LLUtils::native_string_type& key, const LLUtils::native_string_type& value);
         void ApplySetting(const AppSettingsPolicy::Action& action);
         void SetSettingsReloadEnabled(bool enabled);
-        void LoadSettings();
+        void LoadSettings(bool reload = false);
         void SetResamplingEnabled(bool enable);
         bool GetResamplingEnabled() const;
         void QueueResampling();
