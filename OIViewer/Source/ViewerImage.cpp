@@ -499,7 +499,7 @@ namespace OIV
                 fCurrentFolderWatched.clear();
                 break;
             case FileChangeAction::ReloadSettings:
-                LoadSettings();
+                LoadSettings(true);
                 if (fShell.settingsReloaded)
                     fShell.settingsReloaded();
                 break;

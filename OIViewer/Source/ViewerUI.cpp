@@ -716,7 +716,7 @@ namespace OIV
                     if (!error && (!fSettingsModified || *fSettingsModified != modified))
                     {
                         fSettingsModified = modified;
-                        LoadSettings();
+                        LoadSettings(true);
                         if (fShell.settingsReloaded)
                             fShell.settingsReloaded();
                     }
@@ -730,13 +730,14 @@ namespace OIV
         }
     }
 
-    void Viewer::LoadSettings()
+    void Viewer::LoadSettings(bool reload)
     {
         const auto settings = ConfigurationLoader::LoadSettings(fSettingsFile);
         auto animation      = fSession.fSequencerPolicy.GetSettings();
         for (const auto& [key, value] : settings)
         {
-            if (fInterface.Apply(key, value))
+            // Interface preferences are shared on disk, but should remain local to each running window.
+            if (fInterface.Apply(key, value, reload))
                 continue;
             const auto action = AppSettingsPolicy::ParseAction(LLUtils::StringUtility::ToNativeString(key),
                                                                LLUtils::StringUtility::ToNativeString(value));
