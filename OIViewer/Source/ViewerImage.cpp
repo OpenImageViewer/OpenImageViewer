@@ -18,9 +18,6 @@
 
 #include <Version.h>
 #include <LWS/TextClipboard.hpp>
-#ifdef LWS_HAS_WIN32_BACKEND
-    #include <LWS/Win32/WindowExtensions.hpp>
-#endif
 
 #include <LLUtils/Exception.h>
 #include <LLUtils/FileHelper.h>
@@ -1142,23 +1139,15 @@ namespace OIV
         if (!window.IsCreated() || window.GetWindowMode() != LWS::WindowMode::Windowed)
             return;
 
-        auto state = window.GetReportedShowState();
-#ifdef LWS_HAS_WIN32_BACKEND
-        // WM_MOVE may arrive before WM_SIZE publishes the new LWS show state.
-        if (const auto hwnd = LWS::Win32::GetHwnd(window))
-        {
-            if (IsIconic(*hwnd))
-                state = LWS::WindowShowState::Minimized;
-            else if (IsZoomed(*hwnd))
-                state = LWS::WindowShowState::Maximized;
-        }
-#endif
+        const auto state = GetMainWindowShowState();
         if (state == LWS::WindowShowState::Minimized)
             return;
 
         fLayout.mainMaximized = state == LWS::WindowShowState::Maximized;
         if (!fLayout.mainMaximized)
             fLayout.main = CaptureWindowPlacement(window, fLayout.main.positionScale);
+        else
+            CaptureMaximizedMainWindowPlacement();
         fLayout.hasMainGeometry = true;
     }
 

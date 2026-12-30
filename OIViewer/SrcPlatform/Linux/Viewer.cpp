@@ -15,6 +15,17 @@
 
 namespace OIV
 {
+    void Viewer::PrepareStartupPlacement(LWS::WindowConfig&) {}
+
+    void Viewer::RestoreStartupPlacement() {}
+
+    LWS::WindowShowState Viewer::GetMainWindowShowState() const
+    {
+        return fWindow.GetWindow().GetReportedShowState();
+    }
+
+    void Viewer::CaptureMaximizedMainWindowPlacement() {}
+
     std::unique_ptr<IFileWatcher> CreateViewerFileWatcher()
     {
         return {};

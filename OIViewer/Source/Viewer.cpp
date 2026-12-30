@@ -135,12 +135,10 @@ namespace OIV
         {
             mainWindowConfig.clientSize = fLayout.main.clientSize;
             mainWindowConfig.position   = fLayout.main.position;
-#ifdef LWS_HAS_WIN32_BACKEND
-            mainWindowConfig.position.reset();
-#endif
             mainWindowConfig.showState = fLayout.mainMaximized ? LWS::WindowShowState::Maximized
                                                                : LWS::WindowShowState::Restored;
             fHasRestoredMainPosition   = fLayout.main.position.has_value();
+            PrepareStartupPlacement(mainWindowConfig);
         }
         else
             fLayout.main.clientSize = windowConfig.clientSize;
@@ -167,13 +165,7 @@ namespace OIV
         hiddenWindowConfig.visible = false;
         if (fWindow.Create(hiddenWindowConfig) != LWS::Result::Success)
             LL_EXCEPTION(LLUtils::Exception::ErrorCode::InvalidState, "Unable to create the main window");
-#ifdef LWS_HAS_WIN32_BACKEND
-        if (fLayout.main.position)
-        {
-            fHasRestoredMainPosition = RestoreWindowPlacement(fWindow.GetWindow(), {.position = fLayout.main.position},
-                                                              fLayout.main.positionScale) == LWS::Result::Success;
-        }
-#endif
+        RestoreStartupPlacement();
         if (fLayout.main.position && !IsWindowAtLeastHalfVisibleOnWorkArea(fWindow.GetWindow()))
             fHasRestoredMainPosition = fWindow.GetWindow().Center(LWS::CenterTarget::PrimaryMonitor) ==
                                        LWS::Result::Success;
